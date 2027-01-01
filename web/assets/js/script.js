@@ -1,4 +1,5 @@
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    if (!await window.neuReady) return;
     // ==========================================
     // 1. STATE MANAGEMENT & INITIALIZATION
     // ==========================================
@@ -57,7 +58,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const isSubPage = window.location.pathname.includes('/pages/');
-        const detailLink = isSubPage ? `product-detail.html?id=${item.id}` : `product-detail.html?id=${item.id}`;
+        const detailLink = isSubPage ? `../product-detail.html?id=${item.id}` : `product-detail.html?id=${item.id}`;
 
         return `
         <div class="product-card">
@@ -114,6 +115,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const totalEl = document.getElementById('cartTotal');
         if (totalEl) totalEl.textContent = formatPrice(cart.reduce((sum, item) => sum + item.price, 0));
+    };
+
+    window.neuAddToCart = (id, quantity = 1) => {
+        const product = products.find(p => p.id === Number(id));
+        if (!product) return;
+        const count = Math.min(100, Math.max(1, Number(quantity) || 1));
+        for (let i = 0; i < count; i++) cart.push(product);
+        localStorage.setItem('neuShopCart', JSON.stringify(cart));
+        updateCartUI();
+        if (!cartSidebar?.classList.contains('active')) toggleCart();
     };
 
     const toggleCart = () => {
@@ -187,6 +198,11 @@ document.addEventListener('DOMContentLoaded', () => {
             cart = cart.filter(i => i.id !== parseInt(e.target.closest('.btn-remove-item').dataset.id));
             localStorage.setItem('neuShopCart', JSON.stringify(cart));
             updateCartUI();
+        }
+
+        if (e.target.closest('.cart-footer .btn')) {
+            if (!cart.length) return alert('Giỏ hàng trống.');
+            window.location.href = (window.location.pathname.includes('/pages/') ? '../' : '') + 'checkout.html';
         }
 
         if (e.target.closest('#cartBtn') || e.target.closest('#closeCartBtn') || e.target === cartOverlay) toggleCart();

@@ -2,7 +2,8 @@
  * NEUSHOP - Master Admin Controller (CRUD & UI Logic)
  */
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    if (!await window.neuReady) return;
     // ==========================================
     // 1. KIỂM TRA PHÂN QUYỀN ADMIN
     // ==========================================
@@ -89,12 +90,14 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // 4.2. DELETE
-    window.handleDelete = (id) => {
-        if (confirm('Bạn có chắc chắn muốn xóa sản phẩm này khỏi hệ thống?')) {
+    window.handleDelete = async (id) => {
+        if (!confirm('Bạn có chắc chắn muốn xóa sản phẩm này?')) return;
+        try {
+            await window.neuApi.deleteProduct(id);
             products = products.filter(p => p.id !== id);
             localStorage.setItem('neuProducts', JSON.stringify(products));
             renderAdminList();
-        }
+        } catch (error) { alert(error.message); }
     };
 
     // 4.3. PREPARE UPDATE (Đã sửa lỗi DOM)
@@ -126,50 +129,49 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // 4.4. SUBMIT: Xử lý Thêm/Sửa (Đã sửa lỗi DOM)
-    adminAddForm?.addEventListener('submit', (e) => {
+    adminAddForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-
         const formData = {
             type: document.getElementById('itemType').value,
             name: document.getElementById('itemName').value.trim(),
-            price: parseInt(document.getElementById('itemPrice').value, 10),
+            price: Number(document.getElementById('itemPrice').value),
             size: getSelectedSizes(),
             image: document.getElementById('itemImage').value.trim(),
-            seller: document.getElementById('itemSeller') ? document.getElementById('itemSeller').value.trim() : 'NEU Store',
+            seller: document.getElementById('itemSeller')?.value.trim() || 'NEU Store',
             desc: document.getElementById('itemDesc').value.trim(),
-            condition: "Mới 100%"
+            condition: 'Mới 100%'
         };
-
-        if (editingId) {
-            // Sửa sản phẩm
-            const index = products.findIndex(p => p.id === editingId);
-            if (index !== -1) {
-                products[index] = { ...products[index], ...formData };
-                alert('Đã cập nhật thông tin thành công!');
-            }
-        } else {
-            // Thêm mới
-            const newItem = { id: Date.now(), ...formData };
-            products.unshift(newItem);
-            alert(`Đã thêm thành công: ${newItem.name}`);
-        }
-
-        // Lưu DB
-        localStorage.setItem('neuProducts', JSON.stringify(products));
-
-        // Reset trạng thái
-        editingId = null;
-        if(submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Đăng Sản Phẩm';
-
-        adminAddForm.querySelectorAll('.admin-card').forEach(card => card.classList.remove('editing-mode'));
-        adminAddForm.reset();
-
-        document.querySelectorAll('input[name="sizes"]').forEach(cb => cb.checked = false);
-        if (pricePreview) pricePreview.innerText = `Số tiền: 0 ₫`;
-
-        renderAdminList();
+        try {
+            const saved = await window.neuApi.saveProduct(formData, editingId);
+            if (editingId) products = products.map(p => p.id === editingId ? saved : p);
+            else products.unshift(saved);
+            localStorage.setItem('neuProducts', JSON.stringify(products));
+            editingId = null;
+            if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Đăng Sản Phẩm';
+            adminAddForm.querySelectorAll('.admin-card').forEach(card => card.classList.remove('editing-mode'));
+            adminAddForm.reset();
+            if (pricePreview) pricePreview.innerText = 'Số tiền: 0 ₫';
+            renderAdminList();
+            alert('Đã lưu sản phẩm.');
+        } catch (error) { alert(error.message); }
     });
 
     // Khởi tạo
     renderAdminList();
+    try {
+        const orders = await window.neuApi.request('/orders');
+        const section = document.createElement('section');
+        section.className = 'container';
+        const heading = document.createElement('h2');
+        heading.textContent = 'Đơn hàng';
+        section.append(heading);
+        if (!orders.length) section.append(document.createTextNode('Chưa có đơn hàng.'));
+        for (const order of orders) {
+            const row = document.createElement('p');
+            row.textContent = '#' + order.id + ' · ' + order.customer.name + ' · ' +
+              new Intl.NumberFormat('vi-VN').format(order.total) + ' ₫ · ' + order.status;
+            section.append(row);
+        }
+        document.body.append(section);
+    } catch (error) { alert(error.message); }
 });
