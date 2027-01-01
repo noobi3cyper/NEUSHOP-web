@@ -162,9 +162,11 @@
         </div>
     </div>
 
+    <script src="assets/js/api.js"></script>
     <script src="assets/js/script.js"></script>
     <script>
-        document.addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('DOMContentLoaded', async () => {
+            if (!await window.neuReady) return;
             const urlParams = new URLSearchParams(window.location.search);
             const productId = parseInt(urlParams.get('id'));
             const products = JSON.parse(localStorage.getItem('neuProducts')) || [];
@@ -228,10 +230,7 @@
 
         function handleAddToCart(id) {
             const qty = parseInt(document.getElementById('buyQty').value);
-            // Kích hoạt sự kiện thêm vào giỏ từ script.js
-            // Ở phiên bản script.js của cậu, chúng ta có thể gọi logic thêm trực tiếp
-            // hoặc Dispatch Event nếu script.js hỗ trợ.
-            alert(`Đã thêm ${qty} sản phẩm vào giỏ hàng!`);
+            if (window.neuAddToCart) window.neuAddToCart(id, qty);
         }
     </script>
 </body>
