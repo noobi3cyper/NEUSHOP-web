@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('node:path');
+const fs = require('node:fs');
 const { productInput, orderLines } = require('./domain');
 
 function createApp(pool) {
@@ -53,7 +54,8 @@ function createApp(pool) {
     const result = await pool.query('SELECT id, data, created_at FROM orders ORDER BY id DESC');
     res.json(result.rows.map(row => ({ ...row.data, id: row.id, createdAt: row.created_at })));
   }));
-  app.use(express.static(path.join(__dirname, '..', 'web')));
+  const built = path.join(__dirname, '..', 'web-dist');
+  app.use(express.static(fs.existsSync(built) ? built : path.join(__dirname, '..', 'web')));
   app.use((err, _req, res, _next) => {
     console.error(err);
     res.status(500).json({ error: 'Không thể xử lý yêu cầu lúc này.' });

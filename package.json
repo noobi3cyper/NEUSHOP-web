@@ -5,14 +5,27 @@
   "description": "NEUSHOP storefront and order management",
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.js",
-    "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "dev": "concurrently -k \"npm:server:dev\" \"npm:client:dev\"",
+    "server:dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "client:dev": "vite",
+    "build": "tsc -p frontend/tsconfig.json && vite build",
     "test": "node --test"
   },
   "engines": {
-    "node": ">=22.9"
+    "node": ">=22.12"
   },
   "dependencies": {
     "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "concurrently": "^9.2.5",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
   }
 }

@@ -1,0 +1,223 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Artwork } from './Artwork';
+import { Brand, Icon } from './Icons';
+import { Hero } from './Hero';
+import { api, categories, categoryName, money } from './types';
+import type { CartItem, Category, Order, Product } from './types';
+import './style.css';
+
+const go = (path: string) => { window.location.hash = path; };
+const route = () => window.location.hash.slice(1) || '/';
+function readCart(): CartItem[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem('neushop-react-cart') || '[]');
+    return Array.isArray(value) ? value.filter((i: CartItem) =>
+      Number.isSafeInteger(i.id) && Number.isSafeInteger(i.quantity) && i.quantity > 0 && i.quantity <= 100) : [];
+  } catch { return []; }
+}
+function App() {
+  const [page, setPage] = useState(route);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(readCart);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [lastOrder, setLastOrder] = useState<Order | null>(null);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<Category | 'ALL'>('ALL');
+  const catalogRef = useRef<HTMLElement>(null);
+  async function refresh() {
+    setLoading(true); setError('');
+    try { setProducts(await api<Product[]>('/products')); }
+    catch { setError('Không tải được sản phẩm. Hãy kiểm tra backend rồi thử lại.'); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    const onHash = () => { setPage(route()); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  useEffect(() => { localStorage.setItem('neushop-react-cart', JSON.stringify(cart)); }, [cart]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 3000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  function add(id: number, quantity = 1) {
+    setCart(current => {
+      const existing = current.find(i => i.id === id);
+      return existing ? current.map(i => i.id === id ? { ...i, quantity: Math.min(100, i.quantity + quantity) } : i)
+        : [...current, { id, quantity: Math.min(100, quantity) }];
+    });
+    setNotice('Đã thêm vào giỏ hàng');
+  }
+  function changeQuantity(id: number, quantity: number) {
+    setCart(current => quantity <= 0 ? current.filter(i => i.id !== id)
+      : current.map(i => i.id === id ? { ...i, quantity: Math.min(100, quantity) } : i));
+  }
+  const lines = cart.flatMap(item => {
+    const product = products.find(p => p.id === item.id);
+    return product ? [{ product, quantity: item.quantity }] : [];
+  });
+  const total = lines.reduce((sum, l) => sum + l.product.price * l.quantity, 0);
+  const count = cart.reduce((sum, i) => sum + i.quantity, 0);
+  const home = () => { go('/'); };
+  const explore = () => catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  function exploreFromHeader() {
+    if (page === '/') explore();
+    else { go('/'); window.setTimeout(explore, 80); }
+  }
+  const filtered = products.filter(p => (category === 'ALL' || p.type === category) &&
+    (p.name + ' ' + p.desc).toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')));
+  const selected = page.startsWith('/product/') ? products.find(p => p.id === Number(page.split('/')[2])) : undefined;
+  return <>
+    <div className="topbar"><div className="shell topbar-inner"><span>NEU CAMPUS STORE</span><span>Đồ dùng & quà tặng sinh viên</span></div></div>
+    <header className="header"><div className="shell header-inner">
+      <a href="#/" className="brand-link" aria-label="NEUSHOP trang chủ"><Brand/></a>
+      <nav className="nav" aria-label="Điều hướng chính">
+        <a href="#/" className={page === '/' ? 'active' : ''}>Trang chủ</a>
+        <button onClick={exploreFromHeader}>Sản phẩm</button>
+        <a href="#/admin" className={page === '/admin' ? 'active' : ''}>Quản trị</a>
+      </nav>
+      <a className="cart-link" href="#/cart"><Icon name="bag"/><span>Giỏ hàng</span><b>{count}</b></a>
+    </div></header>
+    <main className="shell main">
+      {error && <div className="error" role="alert">{error} <button onClick={() => void refresh()}>Thử lại</button></div>}
+      {page === '/' && <>
+        <Hero onExplore={explore}/>
+        <section className="catalog" ref={catalogRef}>
+          <div className="section-heading"><div><div className="kicker">CAMPUS CATALOG</div>
+            <h2>Khám phá sản phẩm</h2><p>Chọn món đồ phù hợp với phong cách của bạn.</p></div>
+            <label className="search"><Icon name="search"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm sản phẩm..." aria-label="Tìm sản phẩm"/></label>
+          </div>
+          <div className="filters" aria-label="Danh mục">
+            <button className={category === 'ALL' ? 'selected' : ''} onClick={() => setCategory('ALL')}><Icon name="grid" size={16}/> Tất cả</button>
+            {categories.map(c => <button key={c.value} className={category === c.value ? 'selected' : ''} onClick={() => setCategory(c.value)}>{c.label}</button>)}
+          </div>
+          {loading ? <p className="empty">Đang tải sản phẩm...</p> : !filtered.length ? <p className="empty">Không tìm thấy sản phẩm phù hợp.</p> :
+            <div className="product-grid">{filtered.map(p => <article className="product-card" key={p.id}>
+              <a href={'#/product/' + p.id} className="art-link" aria-label={'Xem ' + p.name}><Artwork product={p}/></a>
+              <div className="card-body"><div className="card-category">{categoryName(p.type)}</div>
+                <a href={'#/product/' + p.id}><h3>{p.name}</h3></a>
+                <div className="card-bottom"><strong>{money(p.price)}</strong>
+                  <button className="add-button" onClick={() => add(p.id)} aria-label={'Thêm ' + p.name + ' vào giỏ'}><Icon name="plus" size={19}/></button>
+                </div>
+              </div>
+            </article>)}</div>}
+        </section>
+      </>}
+      {page.startsWith('/product/') && (loading ? <p className="empty">Đang tải...</p> : selected ?
+        <ProductDetail key={selected.id} product={selected} add={add}/> : <Empty text="Không tìm thấy sản phẩm." home={home}/>)}
+      {page === '/cart' && <section className="page-section"><div className="kicker">YOUR BAG</div><h2>Giỏ hàng</h2>
+        {!lines.length ? <Empty text="Giỏ hàng của bạn đang trống." home={home}/> : <div className="two-col">
+          <div className="panel">{lines.map(({ product: p, quantity }) => <div className="cart-row" key={p.id}>
+            <Artwork product={p}/><div className="row-info"><a href={'#/product/' + p.id}><h3>{p.name}</h3></a><strong>{money(p.price)}</strong></div>
+            <Quantity value={quantity} onChange={q => changeQuantity(p.id, q)}/>
+            <button className="icon-button" onClick={() => changeQuantity(p.id, 0)} aria-label="Xóa sản phẩm"><Icon name="trash"/></button>
+          </div>)}</div>
+          <div className="panel summary"><h3>Tóm tắt đơn hàng</h3><div className="summary-line"><span>Số sản phẩm</span><span>{lines.reduce((s,l) => s + l.quantity, 0)}</span></div>
+            <div className="summary-total"><span>Tổng cộng</span><strong>{money(total)}</strong></div>
+            <button className="primary full" onClick={() => go('/checkout')}>Tiến hành đặt hàng <Icon name="arrow"/></button>
+          </div></div>}
+      </section>}
+      {page === '/checkout' && <Checkout lines={lines.map(l => ({ id: l.product.id, quantity: l.quantity }))} total={total}
+        onSuccess={order => { setLastOrder(order); setCart([]); go('/success'); }}/>}
+      {page === '/success' && <section className="page-section"><div className="panel success"><div className="success-icon"><Icon name="check" size={30}/></div>
+        <h2>Đã ghi nhận đơn hàng</h2><p>{lastOrder ? 'Mã đơn #' + lastOrder.id + ' · ' + money(lastOrder.total) : 'Cảm ơn bạn đã mua sắm.'}</p>
+        <button className="primary" onClick={home}>Tiếp tục mua sắm</button></div></section>}
+      {page === '/admin' && <Admin products={products} onRefresh={refresh}/>}
+      {!['/', '/cart', '/checkout', '/success', '/admin'].includes(page) && !page.startsWith('/product/') &&
+        <Empty text="Không tìm thấy trang." home={home}/>}
+    </main>
+    <footer><div className="shell footer-inner"><Brand/><span>NEUSHOP · Campus Store</span></div></footer>
+    {notice && <div className="toast" role="status"><Icon name="check" size={18}/>{notice}</div>}
+  </>;
+}
+function Empty({ text, home }: { text: string; home: () => void }) {
+  return <div className="empty"><p>{text}</p><button className="secondary" onClick={home}>Về trang chủ</button></div>;
+}
+function Quantity({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return <div className="quantity"><button onClick={() => onChange(value - 1)} aria-label="Giảm số lượng"><Icon name="minus" size={16}/></button>
+    <span>{value}</span><button onClick={() => onChange(value + 1)} disabled={value >= 100} aria-label="Tăng số lượng"><Icon name="plus" size={16}/></button></div>;
+}
+function ProductDetail({ product: p, add }: { product: Product; add: (id: number, quantity: number) => void }) {
+  const [qty, setQty] = useState(1);
+  return <section className="page-section"><a className="back" href="#/"><Icon name="back" size={18}/> Danh sách sản phẩm</a>
+    <div className="detail panel"><Artwork product={p} large/><div><div className="kicker">{categoryName(p.type)}</div>
+      <h2>{p.name}</h2><div className="detail-price">{money(p.price)}</div><p>{p.desc}</p>
+      <dl><div><dt>Kích thước</dt><dd>{p.size}</dd></div><div><dt>Người bán</dt><dd>{p.seller}</dd></div>
+      <div><dt>Tình trạng</dt><dd>{p.condition}</dd></div></dl>
+      <div className="actions"><Quantity value={qty} onChange={n => setQty(Math.max(1, n))}/>
+        <button className="primary" onClick={() => add(p.id, qty)}><Icon name="bag"/> Thêm vào giỏ</button></div>
+    </div></div></section>;
+}
+function Checkout({ lines, total, onSuccess }: { lines: CartItem[]; total: number; onSuccess: (o: Order) => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError('');
+    const data = new FormData(event.currentTarget);
+    try {
+      const order = await api<Order>('/orders', { method: 'POST', body: JSON.stringify({
+        customer: { name: data.get('name'), phone: data.get('phone'), point: data.get('point'), note: data.get('note') },
+        payment: data.get('payment'), items: lines
+      }) });
+      onSuccess(order);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Không thể đặt hàng.'); }
+    finally { setBusy(false); }
+  }
+  return <section className="page-section"><a className="back" href="#/cart"><Icon name="back" size={18}/> Giỏ hàng</a>
+    <div className="kicker">CHECKOUT</div><h2>Thông tin đặt hàng</h2>
+    {!lines.length ? <p className="empty">Giỏ hàng trống. <a href="#/">Về trang chủ</a></p> :
+      <div className="two-col"><form className="panel form" onSubmit={submit}>
+        <label>Họ tên<input name="name" required/></label><label>Số điện thoại<input name="phone" type="tel" required/></label>
+        <label>Điểm nhận hàng<input name="point" placeholder="Ví dụ: 207 Giải Phóng" required/></label>
+        <label>Ghi chú<textarea name="note" rows={3}/></label>
+        <label>Phương thức thanh toán<select name="payment"><option value="cod">Tiền mặt khi nhận</option><option value="transfer">Chuyển khoản</option></select></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>{busy ? 'Đang gửi...' : 'Xác nhận đặt hàng'}</button>
+      </form><div className="panel summary"><h3>Đơn hàng</h3><div className="summary-total"><span>Tổng cộng</span><strong>{money(total)}</strong></div>
+        <p>Thanh toán được ghi nhận theo lựa chọn. Ứng dụng chưa xử lý giao dịch trực tuyến.</p></div></div>}
+  </section>;
+}
+type Draft = Omit<Product, 'id'>;
+const blank: Draft = { name: '', type: 'TRANG_PHUC', price: 0, image: '', size: 'Free Size', seller: 'NEU Store', desc: '', condition: 'Mới 100%' };
+function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => Promise<void> }) {
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [draft, setDraft] = useState<Draft>(blank);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [message, setMessage] = useState('');
+  useEffect(() => { api<Order[]>('/orders').then(setOrders).catch(() => setMessage('Không tải được đơn hàng.')); }, []);
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api('/products' + (editing ? '/' + editing : ''), { method: editing ? 'PUT' : 'POST', body: JSON.stringify(draft) });
+      setDraft(blank); setEditing(null); setMessage('Đã lưu sản phẩm.'); await onRefresh();
+    } catch (e) { setMessage(e instanceof Error ? e.message : 'Không thể lưu.'); }
+  }
+  async function remove(id: number) {
+    if (!window.confirm('Xóa sản phẩm này?')) return;
+    try { await api('/products/' + id, { method: 'DELETE' }); setMessage('Đã xóa sản phẩm.'); await onRefresh(); }
+    catch (e) { setMessage(e instanceof Error ? e.message : 'Không thể xóa.'); }
+  }
+  return <section className="page-section"><div className="kicker">STORE MANAGEMENT</div><h2>Quản trị cửa hàng</h2>
+    <p>Giao diện quản trị dành cho bản demo cục bộ.</p>{message && <p className="notice-inline" role="status">{message}</p>}
+    <div className="two-col"><div className="panel"><h3>Danh sách sản phẩm</h3>
+      {products.map(p => <div className="admin-row" key={p.id}><div><strong>{p.name}</strong><small>{money(p.price)}</small></div>
+        <button className="icon-button" aria-label="Sửa" onClick={() => { const { id, ...rest } = p; setEditing(id); setDraft(rest); }}><Icon name="edit"/></button>
+        <button className="icon-button" aria-label="Xóa" onClick={() => void remove(p.id)}><Icon name="trash"/></button></div>)}
+    </div><form className="panel form" onSubmit={save}><h3>{editing ? 'Sửa sản phẩm' : 'Thêm sản phẩm'}</h3>
+      <label>Tên<input required value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })}/></label>
+      <label>Danh mục<select value={draft.type} onChange={e => setDraft({ ...draft, type: e.target.value as Category })}>
+        {categories.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
+      <label>Giá (VND)<input type="number" min="0" required value={draft.price} onChange={e => setDraft({ ...draft, price: Number(e.target.value) })}/></label>
+      <label>Kích thước<input value={draft.size} onChange={e => setDraft({ ...draft, size: e.target.value })}/></label>
+      <label>Mô tả<textarea value={draft.desc} onChange={e => setDraft({ ...draft, desc: e.target.value })}/></label>
+      <div className="actions"><button className="primary">Lưu</button>{editing && <button type="button" className="secondary" onClick={() => { setEditing(null); setDraft(blank); }}>Hủy</button>}</div>
+    </form></div><div className="panel orders"><h3>Đơn hàng</h3>{!orders.length ? <p>Chưa có đơn hàng.</p> :
+      orders.map(o => <div className="admin-row" key={o.id}><div><strong>#{o.id} · {o.customer.name}</strong><small>{o.status}</small></div><strong>{money(o.total)}</strong></div>)}</div>
+  </section>;
+}
+createRoot(document.getElementById('root')!).render(<App/>);
