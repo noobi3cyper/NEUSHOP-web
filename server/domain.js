@@ -1,11 +1,13 @@
 function productInput(body) {
   const { name, type, price, image, size, seller, desc, condition } = body || {};
+  const stock = body?.stock ?? 0;
+  if (!Number.isSafeInteger(stock) || stock < 0 || stock > 1000000) throw new Error('Tồn kho không hợp lệ.');
   if (typeof name !== 'string' || !name.trim() ||
       !['TRANG_PHUC', 'PHU_KIEN', 'DO_LUU_NIEM'].includes(type) ||
       !Number.isSafeInteger(price) || price < 0) {
     throw new Error('Tên, danh mục hoặc giá sản phẩm không hợp lệ.');
   }
-  return { name: name.trim(), type, price, image: String(image || ''),
+  return { name: name.trim(), type, price, stock, image: String(image || ''),
     size: String(size || 'Free Size'), seller: String(seller || 'NEU Store'),
     desc: String(desc || ''), condition: String(condition || 'Mới 100%') };
 }
@@ -33,4 +35,8 @@ const ORDER_REJECTED = 'Đã từ chối';
 function canReviewOrder(current, next) {
   return current === ORDER_PENDING && [ORDER_CONFIRMED, ORDER_REJECTED].includes(next);
 }
-module.exports = { productInput, orderLines, canReviewOrder, ORDER_PENDING, ORDER_CONFIRMED, ORDER_REJECTED };
+function stockDelta(value) {
+  if (!Number.isSafeInteger(value) || value === 0 || Math.abs(value) > 1000000) throw new Error('Mức điều chỉnh không hợp lệ.');
+  return value;
+}
+module.exports = { productInput, orderLines, stockDelta, canReviewOrder, ORDER_PENDING, ORDER_CONFIRMED, ORDER_REJECTED };

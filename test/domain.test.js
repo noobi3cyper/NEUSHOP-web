@@ -25,3 +25,13 @@ test('only pending orders can be confirmed or rejected', () => {
   assert.equal(canReviewOrder(ORDER_CONFIRMED, ORDER_REJECTED), false);
   assert.equal(canReviewOrder(ORDER_PENDING, 'Hoàn thành'), false);
 });
+
+test('stock and adjustments must be whole numbers within limits', () => {
+  const { stockDelta } = require('../server/domain');
+  assert.equal(productInput({ ...product, stock: 12 }).stock, 12);
+  assert.throws(() => productInput({ ...product, stock: -1 }));
+  assert.throws(() => productInput({ ...product, stock: 1.5 }));
+  assert.equal(stockDelta(-2), -2);
+  assert.throws(() => stockDelta(0));
+  assert.throws(() => stockDelta(1000001));
+});

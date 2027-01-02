@@ -19,10 +19,12 @@ async function initialize() {
     if (marker.rowCount) {
       for (const product of seed) {
         const { id, ...data } = product;
-        await client.query('INSERT INTO products(id, data) VALUES ($1, $2)', [id, data]);
+        await client.query('INSERT INTO products(id, data) VALUES ($1, $2)', [id, { ...data, stock: 20 }]);
       }
       await client.query("SELECT setval(pg_get_serial_sequence('products', 'id'), (SELECT MAX(id) FROM products))");
     }
+    // Existing products have no known stock. Set them to zero until counted.
+    await client.query("UPDATE products SET data=jsonb_set(data, '{stock}', '0'::jsonb) WHERE NOT (data ? 'stock')");
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

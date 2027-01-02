@@ -1,6 +1,6 @@
 export type Category = 'TRANG_PHUC' | 'PHU_KIEN' | 'DO_LUU_NIEM';
 export type Product = {
-  id: number; name: string; type: Category; price: number; image: string;
+  id: number; name: string; type: Category; price: number; stock: number; image: string;
   size: string; seller: string; desc: string; condition: string;
 };
 export type CartItem = { id: number; quantity: number };

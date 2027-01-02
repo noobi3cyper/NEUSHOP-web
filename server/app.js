@@ -1,13 +1,26 @@
 const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
-const { productInput, orderLines, canReviewOrder, ORDER_PENDING } = require('./domain');
+const { productInput, orderLines, canReviewOrder, stockDelta, ORDER_PENDING, ORDER_REJECTED } = require('./domain');
 
 function createApp(pool) {
   const app = express();
   app.use(express.json());
   const route = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
   const product = row => ({ ...row.data, id: row.id });
+  const problem = (status, message) => Object.assign(new Error(message), { status });
+  async function transaction(action) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await action(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
+  }
   app.get('/api/products', route(async (_req, res) => {
     const result = await pool.query('SELECT id, data FROM products ORDER BY id');
     res.json(result.rows.map(product));
@@ -22,7 +35,8 @@ function createApp(pool) {
     if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'ID không hợp lệ.' });
     let data;
     try { data = productInput(req.body); } catch (e) { return res.status(400).json({ error: e.message }); }
-    const result = await pool.query('UPDATE products SET data=$1 WHERE id=$2 RETURNING id, data', [data, req.params.id]);
+    const result = await pool.query(`UPDATE products SET data=$1::jsonb ||
+      jsonb_build_object('stock', COALESCE(data->'stock', '0'::jsonb)) WHERE id=$2 RETURNING id, data`, [data, req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
     res.json(product(result.rows[0]));
   }));
@@ -32,6 +46,17 @@ function createApp(pool) {
     if (!result.rowCount) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
     res.status(204).end();
   }));
+  app.post('/api/products/:id/stock', route(async (req, res) => {
+    if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'ID không hợp lệ.' });
+    let delta;
+    try { delta = stockDelta(req.body?.delta); } catch (e) { return res.status(400).json({ error: e.message }); }
+    const result = await pool.query(`
+      UPDATE products SET data=jsonb_set(data, '{stock}', to_jsonb(COALESCE((data->>'stock')::int,0)+$1::int))
+      WHERE id=$2 AND COALESCE((data->>'stock')::int,0)+$1::int BETWEEN 0 AND 1000000 RETURNING id, data
+    `, [delta, req.params.id]);
+    if (!result.rowCount) return res.status(409).json({ error: 'Không tìm thấy sản phẩm hoặc tồn kho vượt giới hạn.' });
+    res.json(product(result.rows[0]));
+  }));
   app.post('/api/orders', route(async (req, res) => {
     const { customer, items, payment } = req.body || {};
     if (!customer || typeof customer.name !== 'string' || !customer.name.trim() ||
@@ -39,16 +64,26 @@ function createApp(pool) {
         typeof customer.point !== 'string' || !customer.point.trim() ||
         !['cod', 'transfer'].includes(payment))
       return res.status(400).json({ error: 'Thông tin đặt hàng chưa đầy đủ.' });
-    const result = await pool.query('SELECT id, data FROM products');
-    let lines;
-    try { lines = orderLines(items, result.rows.map(product)); }
-    catch (e) { return res.status(400).json({ error: e.message }); }
-    const data = { customer: { name: customer.name, phone: customer.phone,
-      point: customer.point, note: String(customer.note || '') }, items: lines,
-      total: lines.reduce((sum, line) => sum + line.price * line.quantity, 0),
-      payment, status: ORDER_PENDING, statusHistory: [{ status: ORDER_PENDING, at: new Date().toISOString() }] };
-    const saved = await pool.query('INSERT INTO orders(data) VALUES ($1) RETURNING id, created_at', [data]);
-    res.status(201).json({ ...data, id: saved.rows[0].id, createdAt: saved.rows[0].created_at });
+    const order = await transaction(async client => {
+      const result = await client.query('SELECT id, data FROM products');
+      let lines;
+      try { lines = orderLines(items, result.rows.map(product)); }
+      catch (e) { throw problem(400, e.message); }
+      for (const line of [...lines].sort((a, b) => a.id - b.id)) {
+        const reserved = await client.query(`
+          UPDATE products SET data=jsonb_set(data, '{stock}', to_jsonb(COALESCE((data->>'stock')::int,0)-$1::int))
+          WHERE id=$2 AND COALESCE((data->>'stock')::int,0)>=$1::int RETURNING id
+        `, [line.quantity, line.id]);
+        if (!reserved.rowCount) throw problem(409, 'Không đủ tồn kho cho ' + line.name + '.');
+      }
+      const data = { customer: { name: customer.name, phone: customer.phone,
+        point: customer.point, note: String(customer.note || '') }, items: lines,
+        total: lines.reduce((sum, line) => sum + line.price * line.quantity, 0),
+        payment, stockReserved: true, status: ORDER_PENDING, statusHistory: [{ status: ORDER_PENDING, at: new Date().toISOString() }] };
+      const saved = await client.query('INSERT INTO orders(data) VALUES ($1) RETURNING id, created_at', [data]);
+      return { ...data, id: saved.rows[0].id, createdAt: saved.rows[0].created_at };
+    });
+    res.status(201).json(order);
   }));
   app.get('/api/orders', route(async (_req, res) => {
     const result = await pool.query('SELECT id, data, created_at FROM orders ORDER BY id DESC');
@@ -59,19 +94,32 @@ function createApp(pool) {
     const next = req.body?.status;
     if (!canReviewOrder(ORDER_PENDING, next))
       return res.status(400).json({ error: 'Trạng thái yêu cầu không hợp lệ.' });
-    const result = await pool.query(`
-      UPDATE orders SET data = jsonb_set(
-        jsonb_set(data, '{status}', to_jsonb($1::text)),
-        '{statusHistory}',
-        (CASE WHEN jsonb_typeof(data->'statusHistory') = 'array' THEN data->'statusHistory'
-          ELSE jsonb_build_array(jsonb_build_object('status', COALESCE(data->>'status', 'Chờ xác nhận'), 'at', created_at)) END)
-          || jsonb_build_array(jsonb_build_object('status', $1::text, 'at', now()))
-      ) WHERE id=$2 AND COALESCE(data->>'status', 'Chờ xác nhận')='Chờ xác nhận'
-      RETURNING id, data, created_at
-    `, [next, req.params.id]);
-    if (!result.rowCount) return res.status(409).json({ error: 'Đơn không còn chờ xác nhận hoặc không tồn tại.' });
-    const row = result.rows[0];
-    res.json({ ...row.data, id: row.id, createdAt: row.created_at });
+    const order = await transaction(async client => {
+      const result = await client.query(`
+        UPDATE orders SET data = jsonb_set(
+          jsonb_set(data, '{status}', to_jsonb($1::text)),
+          '{statusHistory}',
+          (CASE WHEN jsonb_typeof(data->'statusHistory') = 'array' THEN data->'statusHistory'
+            ELSE jsonb_build_array(jsonb_build_object('status', COALESCE(data->>'status', 'Chờ xác nhận'), 'at', created_at)) END)
+            || jsonb_build_array(jsonb_build_object('status', $1::text, 'at', now()))
+        ) WHERE id=$2 AND COALESCE(data->>'status', 'Chờ xác nhận')='Chờ xác nhận'
+        RETURNING id, data, created_at
+      `, [next, req.params.id]);
+      if (!result.rowCount) throw problem(409, 'Đơn không còn chờ xác nhận hoặc không tồn tại.');
+      const row = result.rows[0];
+      if (next === ORDER_REJECTED && row.data.stockReserved) {
+        for (const line of [...row.data.items].sort((a, b) => a.id - b.id)) {
+          await client.query(`
+            UPDATE products SET data=jsonb_set(data, '{stock}', to_jsonb(COALESCE((data->>'stock')::int,0)+$1::int))
+            WHERE id=$2
+          `, [line.quantity, line.id]);
+        }
+        await client.query("UPDATE orders SET data=jsonb_set(data, '{stockReserved}', 'false'::jsonb) WHERE id=$1", [row.id]);
+        row.data.stockReserved = false;
+      }
+      return { ...row.data, id: row.id, createdAt: row.created_at };
+    });
+    res.json(order);
   }));
   app.get('/api/orders/:id/progress', route(async (req, res) => {
     if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'ID không hợp lệ.' });
@@ -85,6 +133,7 @@ function createApp(pool) {
   const built = path.join(__dirname, '..', 'web-dist');
   app.use(express.static(fs.existsSync(built) ? built : path.join(__dirname, '..', 'web')));
   app.use((err, _req, res, _next) => {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'Không thể xử lý yêu cầu lúc này.' });
   });

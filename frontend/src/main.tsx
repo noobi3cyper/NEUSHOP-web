@@ -52,6 +52,9 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
   function add(id: number, quantity = 1) {
+    const available = Math.min(100, products.find(p => p.id === id)?.stock || 0);
+    const inCart = cart.find(i => i.id === id)?.quantity || 0;
+    if (inCart + quantity > available) { setNotice('Số lượng vượt tồn kho hiện có'); return; }
     setCart(current => {
       const existing = current.find(i => i.id === id);
       return existing ? current.map(i => i.id === id ? { ...i, quantity: Math.min(100, i.quantity + quantity) } : i)
@@ -60,8 +63,10 @@ function App() {
     setNotice('Đã thêm vào giỏ hàng');
   }
   function changeQuantity(id: number, quantity: number) {
+    const available = Math.min(100, products.find(p => p.id === id)?.stock || 0);
+    if (quantity > available) { setNotice('Số lượng vượt tồn kho hiện có'); return; }
     setCart(current => quantity <= 0 ? current.filter(i => i.id !== id)
-      : current.map(i => i.id === id ? { ...i, quantity: Math.min(100, quantity) } : i));
+      : current.map(i => i.id === id ? { ...i, quantity } : i));
   }
   const lines = cart.flatMap(item => {
     const product = products.find(p => p.id === item.id);
@@ -125,8 +130,9 @@ function App() {
               <a href={'#/product/' + p.id} className="art-link" aria-label={'Xem ' + p.name}><Artwork product={p}/></a>
               <div className="card-body"><div className="card-category">{categoryName(p.type)}</div>
                 <a href={'#/product/' + p.id}><h3>{p.name}</h3></a>
+                <small className="stock-label">{p.stock > 0 ? 'Còn ' + p.stock + ' sản phẩm' : 'Hết hàng'}</small>
                 <div className="card-bottom"><strong>{money(p.price)}</strong>
-                  <button className="add-button" onClick={() => add(p.id)} aria-label={'Thêm ' + p.name + ' vào giỏ'}><Icon name="plus" size={19}/></button>
+                  <button className="add-button" disabled={!p.stock} onClick={() => add(p.id)} aria-label={'Thêm ' + p.name + ' vào giỏ'}><Icon name="plus" size={19}/></button>
                 </div>
               </div>
             </article>)}</div>}
@@ -147,7 +153,7 @@ function App() {
           </div></div>}
       </section>}
       {page === '/checkout' && <Checkout lines={lines.map(l => ({ id: l.product.id, quantity: l.quantity }))} total={total}
-        onSuccess={order => { rememberOrder(order.id); setLastOrder(order); setCart([]); go('/success'); }}/>}
+        onSuccess={order => { rememberOrder(order.id); setLastOrder(order); setCart([]); void refresh(); go('/success'); }}/>}
       {page === '/success' && <section className="page-section"><div className="panel success"><div className="success-icon"><Icon name="check" size={30}/></div>
         <h2>Đã ghi nhận đơn hàng</h2><p>{lastOrder ? 'Mã đơn #' + lastOrder.id + ' · ' + money(lastOrder.total) : 'Cảm ơn bạn đã mua sắm.'}</p>
         <div className="actions success-actions"><a className="secondary" href="#/orders">Theo dõi đơn hàng</a><button className="primary" onClick={home}>Tiếp tục mua sắm</button></div></div></section>}
@@ -173,9 +179,10 @@ function ProductDetail({ product: p, add }: { product: Product; add: (id: number
     <div className="detail panel"><Artwork product={p} large/><div><div className="kicker">{categoryName(p.type)}</div>
       <h2>{p.name}</h2><div className="detail-price">{money(p.price)}</div><p>{p.desc}</p>
       <dl><div><dt>Kích thước</dt><dd>{p.size}</dd></div><div><dt>Người bán</dt><dd>{p.seller}</dd></div>
-      <div><dt>Tình trạng</dt><dd>{p.condition}</dd></div></dl>
-      <div className="actions"><Quantity value={qty} onChange={n => setQty(Math.max(1, n))}/>
-        <button className="primary" onClick={() => add(p.id, qty)}><Icon name="bag"/> Thêm vào giỏ</button></div>
+      <div><dt>Tình trạng</dt><dd>{p.condition}</dd></div>
+      <div><dt>Tồn kho</dt><dd>{p.stock > 0 ? p.stock + ' sản phẩm' : 'Hết hàng'}</dd></div></dl>
+      <div className="actions"><Quantity value={qty} onChange={n => setQty(Math.max(1, Math.min(p.stock, n)))}/>
+        <button className="primary" disabled={!p.stock} onClick={() => add(p.id, qty)}><Icon name="bag"/> {p.stock ? 'Thêm vào giỏ' : 'Hết hàng'}</button></div>
     </div></div></section>;
 }
 function Checkout({ lines, total, onSuccess }: { lines: CartItem[]; total: number; onSuccess: (o: Order) => void }) {
@@ -244,13 +251,26 @@ function MyOrders() {
   </section>;
 }
 type Draft = Omit<Product, 'id'>;
-const blank: Draft = { name: '', type: 'TRANG_PHUC', price: 0, image: '', size: 'Free Size', seller: 'NEU Store', desc: '', condition: 'Mới 100%' };
+const blank: Draft = { name: '', type: 'TRANG_PHUC', price: 0, stock: 0, image: '', size: 'Free Size', seller: 'NEU Store', desc: '', condition: 'Mới 100%' };
 function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => Promise<void> }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [draft, setDraft] = useState<Draft>(blank);
   const [editing, setEditing] = useState<number | null>(null);
   const [message, setMessage] = useState('');
   const [busyOrder, setBusyOrder] = useState<number | null>(null);
+  const [stockId, setStockId] = useState<number | null>(null);
+  const [delta, setDelta] = useState(1);
+  const [stockBusy, setStockBusy] = useState(false);
+  async function adjustStock(event: React.FormEvent) {
+    event.preventDefault();
+    if (stockId === null) return;
+    setStockBusy(true); setMessage('');
+    try {
+      await api('/products/' + stockId + '/stock', { method: 'POST', body: JSON.stringify({ delta }) });
+      setMessage('Đã điều chỉnh tồn kho.'); setStockId(null); await onRefresh();
+    } catch (e) { setMessage(e instanceof Error ? e.message : 'Không thể điều chỉnh tồn kho.'); }
+    finally { setStockBusy(false); }
+  }
   useEffect(() => { api<Order[]>('/orders').then(setOrders).catch(() => setMessage('Không tải được đơn hàng.')); }, []);
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -265,6 +285,7 @@ function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => 
       const updated = await api<Order>('/orders/' + id + '/status', { method: 'PUT', body: JSON.stringify({ status }) });
       setOrders(current => current.map(o => o.id === id ? updated : o));
       setMessage('Đã cập nhật trạng thái đơn #' + id);
+      await onRefresh();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Không thể cập nhật đơn hàng.');
       api<Order[]>('/orders').then(setOrders).catch(() => {});
@@ -279,15 +300,24 @@ function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => 
     <p>Giao diện quản trị dành cho bản demo cục bộ.</p>
     <button className="secondary refresh-orders" onClick={() => document.getElementById('admin-orders')?.scrollIntoView({ behavior: 'smooth' })}>Đến quản lý đơn hàng</button>
     {message && <p className="notice-inline" role="status">{message}</p>}
+    <p className="inventory-summary">Tồn thấp (1–5): {products.filter(p => p.stock > 0 && p.stock <= 5).length} · Hết hàng: {products.filter(p => !p.stock).length}</p>
     <div className="two-col"><div className="panel"><h3>Danh sách sản phẩm</h3>
-      {products.map(p => <div className="admin-row" key={p.id}><div><strong>{p.name}</strong><small>{money(p.price)}</small></div>
+      {products.map(p => <div className="admin-row" key={p.id}><div><strong>{p.name}</strong><small>{money(p.price)} · Tồn {p.stock}</small></div>
+        <button className="secondary stock-action" onClick={() => { setStockId(p.id); setDelta(1); }}>Tồn kho</button>
         <button className="icon-button" aria-label="Sửa" onClick={() => { const { id, ...rest } = p; setEditing(id); setDraft(rest); }}><Icon name="edit"/></button>
         <button className="icon-button" aria-label="Xóa" onClick={() => void remove(p.id)}><Icon name="trash"/></button></div>)}
+      {stockId !== null && <form className="stock-form form" onSubmit={adjustStock}>
+        <h3>Điều chỉnh tồn · {products.find(p => p.id === stockId)?.name}</h3>
+        <label>Số lượng thay đổi (dương để nhập, âm để giảm)<input type="number" required step="1" value={delta} onChange={e => setDelta(Number(e.target.value))}/></label>
+        <div className="actions"><button className="primary" disabled={stockBusy || !delta}>Lưu tồn kho</button>
+        <button type="button" className="secondary" onClick={() => setStockId(null)}>Hủy</button></div>
+      </form>}
     </div><form className="panel form" onSubmit={save}><h3>{editing ? 'Sửa sản phẩm' : 'Thêm sản phẩm'}</h3>
       <label>Tên<input required value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })}/></label>
       <label>Danh mục<select value={draft.type} onChange={e => setDraft({ ...draft, type: e.target.value as Category })}>
         {categories.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
       <label>Giá (VND)<input type="number" min="0" required value={draft.price} onChange={e => setDraft({ ...draft, price: Number(e.target.value) })}/></label>
+      {!editing && <label>Tồn kho ban đầu<input type="number" min="0" max="1000000" step="1" required value={draft.stock} onChange={e => setDraft({ ...draft, stock: Number(e.target.value) })}/></label>}
       <label>Kích thước<input value={draft.size} onChange={e => setDraft({ ...draft, size: e.target.value })}/></label>
       <label>Mô tả<textarea value={draft.desc} onChange={e => setDraft({ ...draft, desc: e.target.value })}/></label>
       <div className="actions"><button className="primary">Lưu</button>{editing && <button type="button" className="secondary" onClick={() => { setEditing(null); setDraft(blank); }}>Hủy</button>}</div>

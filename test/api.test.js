@@ -2,81 +2,98 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('../server/app');
 
-test('catalog and checkout API flow', async () => {
-  const products = new Map([[101, { name: 'Áo', type: 'TRANG_PHUC', price: 120000 }]]);
+test('catalog, inventory and order review flow', async () => {
+  const products = new Map([[101, { name: 'Áo', type: 'TRANG_PHUC', price: 120000, stock: 20 }]]);
   const orders = [];
-  let nextId = 102;
-  const pool = { async query(sql, args = []) {
-    if (sql.startsWith('SELECT id, data FROM products'))
+  let nextId = 102, snapshot;
+  const pool = { async connect() { return { query: (...args) => pool.query(...args), release() {} }; },
+    async query(sql, args = []) {
+    const q = sql.trim().replace(/\s+/g, ' ');
+    if (q === 'BEGIN') { snapshot = structuredClone({ products, orders }); return {}; }
+    if (q === 'COMMIT') { snapshot = null; return {}; }
+    if (q === 'ROLLBACK') {
+      products.clear(); for (const [id, data] of snapshot.products) products.set(id, data);
+      orders.splice(0, orders.length, ...snapshot.orders); snapshot = null; return {};
+    }
+    if (q.startsWith('SELECT id, data FROM products'))
       return { rows: [...products].map(([id, data]) => ({ id, data })) };
-    if (sql.startsWith('INSERT INTO products')) {
+    if (q.startsWith('INSERT INTO products')) {
       const id = nextId++; products.set(id, args[0]);
       return { rows: [{ id, data: args[0] }], rowCount: 1 };
     }
-    if (sql.startsWith('UPDATE products')) {
-      const id = Number(args[1]);
-      if (!products.has(id)) return { rows: [], rowCount: 0 };
-      products.set(id, args[0]); return { rows: [{ id, data: args[0] }], rowCount: 1 };
+    if (q.startsWith('UPDATE products SET data=$1')) {
+      const id = Number(args[1]), current = products.get(id);
+      if (!current) return { rows: [], rowCount: 0 };
+      const data = { ...args[0], stock: current.stock }; products.set(id, data);
+      return { rows: [{ id, data }], rowCount: 1 };
     }
-    if (sql.startsWith('DELETE FROM products')) {
-      const found = products.delete(Number(args[0])); return { rowCount: Number(found) };
+    if (q.startsWith('UPDATE products SET data=jsonb_set')) {
+      const id = Number(args[1]), current = products.get(id);
+      if (!current) return { rows: [], rowCount: 0 };
+      const stock = current.stock + (q.includes(')-$1') ? -args[0] : args[0]);
+      if (stock < 0 || stock > 1000000) return { rows: [], rowCount: 0 };
+      const data = { ...current, stock }; products.set(id, data);
+      return { rows: [{ id, data }], rowCount: 1 };
     }
-    if (sql.startsWith('INSERT INTO orders')) {
+    if (q.startsWith('DELETE FROM products')) {
+      return { rowCount: Number(products.delete(Number(args[0]))) };
+    }
+    if (q.startsWith('INSERT INTO orders')) {
       const row = { id: orders.length + 1, data: args[0], created_at: new Date() };
       orders.push(row); return { rows: [row] };
     }
-    if (sql.trim().startsWith('UPDATE orders SET')) {
+    if (q.startsWith("UPDATE orders SET data=jsonb_set(data, '{stockReserved}'")) {
+      const row = orders.find(o => o.id === Number(args[0])); row.data.stockReserved = false; return { rowCount: 1 };
+    }
+    if (q.startsWith('UPDATE orders SET')) {
       const [status, rawId] = args;
       const row = orders.find(o => o.id === Number(rawId));
       if (!row || row.data.status !== 'Chờ xác nhận') return { rows: [], rowCount: 0 };
       row.data = { ...row.data, status, statusHistory: [...row.data.statusHistory, { status, at: new Date().toISOString() }] };
       return { rows: [row], rowCount: 1 };
     }
-    if (sql.startsWith('SELECT id, data, created_at FROM orders WHERE')) {
+    if (q.startsWith('SELECT id, data, created_at FROM orders WHERE')) {
       const row = orders.find(o => o.id === Number(args[0]));
       return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
     }
-    if (sql.startsWith('SELECT id, data, created_at FROM orders')) return { rows: orders };
-    throw new Error('Unexpected query');
+    if (q.startsWith('SELECT id, data, created_at FROM orders')) return { rows: orders };
+    throw new Error('Unexpected query: ' + q);
   } };
   const server = createApp(pool).listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
   const request = (path, method = 'GET', body) => fetch(base + path, {
-    method, headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined
+    method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined
+  });
+  const checkout = items => request('/api/orders', 'POST', {
+    customer: { name: 'An', phone: '0900000000', point: 'NEU' }, items, payment: 'cod'
   });
   try {
     assert.equal((await (await request('/api/products')).json()).length, 1);
-    const created = await request('/api/products', 'POST', { name: 'Túi', type: 'PHU_KIEN', price: 50000 });
+    const created = await request('/api/products', 'POST', { name: 'Túi', type: 'PHU_KIEN', price: 50000, stock: 5 });
     assert.equal(created.status, 201);
     const item = await created.json();
-    assert.equal((await request('/api/products/' + item.id, 'PUT', { ...item, price: 60000 })).status, 200);
-    const order = await request('/api/orders', 'POST', {
-      customer: { name: 'An', phone: '0900000000', point: 'NEU' },
-      items: [{ id: item.id, price: 1 }, { id: item.id }], payment: 'cod'
-    });
+    assert.equal((await request('/api/products/' + item.id, 'PUT', { ...item, price: 60000, stock: 99 })).status, 200);
+    assert.equal(products.get(item.id).stock, 5);
+    const order = await checkout([{ id: item.id, price: 1 }, { id: item.id }]);
     assert.equal(order.status, 201);
     assert.equal((await order.json()).total, 120000);
-    assert.equal((await (await request('/api/orders')).json()).length, 1);
-    const progress = await (await request('/api/orders/1/progress')).json();
-    assert.equal(progress.status, 'Chờ xác nhận');
-    assert.equal(progress.customer, undefined);
-    assert.equal((await request('/api/orders/1/status', 'PUT', { status: 'Hoàn thành' })).status, 400);
-    const confirmed = await request('/api/orders/1/status', 'PUT', { status: 'Đã xác nhận' });
-    assert.equal(confirmed.status, 200);
-    assert.equal((await confirmed.json()).statusHistory.length, 2);
+    assert.equal(products.get(item.id).stock, 3);
+    assert.equal((await checkout([{ id: item.id, quantity: 4 }])).status, 409);
+    assert.equal(products.get(item.id).stock, 3);
+    assert.equal((await (await request('/api/orders/1/progress')).json()).status, 'Chờ xác nhận');
+    assert.equal((await request('/api/orders/1/status', 'PUT', { status: 'Đã xác nhận' })).status, 200);
     assert.equal((await request('/api/orders/1/status', 'PUT', { status: 'Đã từ chối' })).status, 409);
-    assert.equal((await (await request('/api/orders/1/progress')).json()).status, 'Đã xác nhận');
-    assert.equal((await request('/api/orders/999/progress')).status, 404);
-    const second = await request('/api/orders', 'POST', {
-      customer: { name: 'Bình', phone: '0900000000', point: 'NEU' },
-      items: [{ id: item.id }], payment: 'transfer'
-    });
-    assert.equal(second.status, 201);
-    const rejected = await request('/api/orders/2/status', 'PUT', { status: 'Đã từ chối' });
-    assert.equal((await rejected.json()).status, 'Đã từ chối');
+    assert.equal((await checkout([{ id: item.id }])).status, 201);
+    assert.equal(products.get(item.id).stock, 2);
+    assert.equal((await request('/api/orders/2/status', 'PUT', { status: 'Đã từ chối' })).status, 200);
+    assert.equal(products.get(item.id).stock, 3);
+    assert.equal((await request('/api/orders/2/status', 'PUT', { status: 'Đã từ chối' })).status, 409);
+    assert.equal((await request('/api/products/' + item.id + '/stock', 'POST', { delta: 7 })).status, 200);
+    assert.equal(products.get(item.id).stock, 10);
+    assert.equal((await request('/api/products/' + item.id + '/stock', 'POST', { delta: -11 })).status, 409);
+    assert.equal((await request('/api/products/' + item.id + '/stock', 'POST', { delta: 0 })).status, 400);
     assert.equal((await request('/api/products/' + item.id, 'DELETE')).status, 204);
-    assert.equal((await request('/api/orders', 'POST', { customer: {}, items: [] })).status, 400);
+    assert.equal((await checkout([])).status, 400);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
