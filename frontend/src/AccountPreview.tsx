@@ -1,38 +1,23 @@
 import { useState } from 'react';
-import { Brand, Icon } from './Icons';
+import { Icon } from './Icons';
 
-export function AccountPreview() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [notice, setNotice] = useState(false);
-  const register = mode === 'register';
-  function switchMode(next: 'login' | 'register') { setMode(next); setNotice(false); }
-  return <section className="account-preview">
-    <a className="back" href="#/"><Icon name="back" size={18}/> Trang chủ</a>
-    <div className="account-layout">
-      <aside className="account-cover">
-        <Brand/>
-        <div><div className="account-kicker">NEU CAMPUS STORE</div>
-          <h2>Phong cách của bạn,<br/>cộng đồng NEU.</h2>
-          <p>Khám phá bộ sưu tập và ưu đãi dành cho sinh viên.</p></div>
-        <span className="account-cover-mark" aria-hidden="true">N</span>
-      </aside>
-      <div className="account-panel">
-        <div className="account-tabs" aria-label="Chọn màn hình">
-          <button className={!register ? 'selected' : ''} onClick={() => switchMode('login')}>Đăng nhập</button>
-          <button className={register ? 'selected' : ''} onClick={() => switchMode('register')}>Đăng ký</button>
-        </div>
-        <div className="kicker">NEUSHOP ACCOUNT</div>
-        <h2>{register ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</h2>
-        <p>{register ? 'Giao diện mẫu dành cho thành viên mới.' : 'Giao diện mẫu dành cho thành viên NEUSHOP.'}</p>
-        <div className="account-fields">
-          {register && <label>Họ và tên<input readOnly placeholder="Nguyễn Minh Anh"/></label>}
-          <label>Email<input readOnly placeholder="ban@neu.edu.vn"/></label>
-          <label>Mật khẩu<input readOnly placeholder="••••••••"/></label>
-          {register && <label>Nhập lại mật khẩu<input readOnly placeholder="••••••••"/></label>}
-          <button className="primary full" onClick={() => setNotice(true)}>{register ? 'Đăng ký' : 'Đăng nhập'} <Icon name="arrow"/></button>
-        </div>
-        <p className="account-note" role="status">{notice ? 'Đây là bản mẫu giao diện. Chức năng tài khoản chưa được kết nối.' : 'Bản mẫu giao diện · Chưa kết nối tài khoản.'}</p>
-      </div>
+export function AccountPreview({ displayName, onNameChange }: { displayName: string; onNameChange: (name: string) => void }) {
+  const [name, setName] = useState(displayName);
+  const [saved, setSaved] = useState(false);
+  return <section className="profile-page page-section">
+    <aside className="profile-sidebar panel">
+      <div className="profile-avatar">MA</div><strong>{displayName}</strong><small>Hồ sơ xem thử</small>
+      <a className="active" href="#/account">Thông tin tài khoản</a>
+      <a href="#/orders">Đơn hàng</a><a href="#/offers">Ưu đãi</a><a href="#/saved">Sản phẩm đã lưu</a>
+    </aside>
+    <div className="panel profile-content"><div className="kicker">ACCOUNT PROFILE</div>
+      <h2>Thông tin tài khoản</h2><p>Chỉnh sửa thông tin hiển thị trong bản xem thử.</p>
+      <form className="form" onSubmit={e => { e.preventDefault(); onNameChange(name); setSaved(true); }}>
+        <label>Họ và tên<input value={name} onChange={e => { setName(e.target.value); setSaved(false); }} required/></label>
+        <label>Email<input readOnly placeholder="ban@neu.edu.vn"/></label>
+        <button className="primary">Lưu bản xem thử</button>
+      </form>
+      {saved && <p role="status">Đã cập nhật bản xem thử trên màn hình này.</p>}
     </div>
   </section>;
 }

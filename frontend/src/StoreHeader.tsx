@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Artwork } from './Artwork';
 import { Brand, Icon } from './Icons';
+import { AccountDropdown } from './AccountDropdown';
 import { categories, categoryName, money } from './types';
 import type { Category, Product } from './types';
 
@@ -34,10 +35,11 @@ function readHistory(): string[] {
   } catch { return []; }
 }
 type Props = {
-  page: string; category: Category | 'ALL'; products: Product[]; trending: number[]; cartCount: number; savedCount: number;
+  page: string; category: Category | 'ALL'; products: Product[]; trending: number[]; cartCount: number; displayName: string;
   openCatalog: (category?: Category | 'ALL', term?: string) => void;
 };
-export function StoreHeader({ page, category, products, trending, cartCount, savedCount, openCatalog }: Props) {
+export function StoreHeader({ page, category, products, trending, cartCount, displayName, openCatalog }: Props) {
+  const [accountPreview, setAccountPreview] = useState(false);
   const [barVisible, setBarVisible] = useState(true);
   const [announcement, setAnnouncement] = useState(0);
   const [menu, setMenu] = useState<Category | null>(null);
@@ -118,8 +120,7 @@ export function StoreHeader({ page, category, products, trending, cartCount, sav
           </div>}
         </div>
         <div className="header-actions">
-          <a href="#/account" aria-label="Tài khoản" title="Tài khoản" className={page === '/account' ? 'active' : ''}><Icon name="user"/></a>
-          <a href="#/saved" aria-label={'Đã lưu ' + savedCount} title="Đã lưu" className={page === '/saved' ? 'active' : ''}><Icon name="heart"/>{savedCount > 0 && <b>{savedCount}</b>}</a>
+          <AccountDropdown preview={accountPreview} onPreview={setAccountPreview} displayName={displayName}/>
           <a href="#/cart" aria-label={'Giỏ hàng ' + cartCount} title="Giỏ hàng" className={page === '/cart' ? 'active' : ''}><Icon name="bag"/><b>{cartCount}</b></a>
         </div>
       </div>

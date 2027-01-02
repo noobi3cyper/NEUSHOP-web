@@ -5,9 +5,10 @@ import { Brand, Icon } from './Icons';
 import { Hero } from './Hero';
 import { Offers } from './Offers';
 import { AccountPreview } from './AccountPreview';
+import { OrdersPanel } from './OrdersPanel';
 import { StoreHeader, matchesProduct } from './StoreHeader';
 import { api, categories, categoryName, money } from './types';
-import type { CartItem, Category, Order, OrderProgress, Product, Promotion } from './types';
+import type { CartItem, Category, Order, Product, Promotion } from './types';
 import './style.css';
 
 const go = (path: string) => { window.location.hash = path; };
@@ -23,10 +24,15 @@ function readSaved(): number[] {
     return Array.isArray(value) ? value.filter(Number.isSafeInteger) : [];
   } catch { return []; }
 }
-function rememberOrder(id: number) {
+function rememberOrder(order: Order) {
   try {
+    const id = order.id;
     const previous: number[] = JSON.parse(localStorage.getItem('neushop-order-ids') || '[]');
     localStorage.setItem('neushop-order-ids', JSON.stringify([id, ...previous.filter(i => i !== id)]));
+    const summaries: Pick<Order, 'id' | 'items' | 'total'>[] = JSON.parse(localStorage.getItem('neushop-order-summaries') || '[]');
+    localStorage.setItem('neushop-order-summaries', JSON.stringify([
+      { id, items: order.items, total: order.total }, ...summaries.filter(o => o.id !== id)
+    ]));
   } catch { /* Browser storage may be unavailable. */ }
 }
 function readCart(): CartItem[] {
@@ -51,6 +57,7 @@ function App() {
   const [query, setQuery] = useState(routeQuery);
   const [category, setCategory] = useState<Category | 'ALL'>(routeCategory);
   const [saved, setSaved] = useState<number[]>(readSaved);
+  const [displayName, setDisplayName] = useState('Nguyễn Minh Anh');
   const catalogRef = useRef<HTMLElement>(null);
   async function refresh() {
     setLoading(true); setError('');
@@ -141,7 +148,7 @@ function App() {
         </section>
   );
   return <>
-    <StoreHeader page={page} category={selected?.type || category} products={products} trending={trending} cartCount={count} savedCount={saved.length} openCatalog={openCatalog}/>
+    <StoreHeader page={page} category={selected?.type || category} products={products} trending={trending} cartCount={count} displayName={displayName} openCatalog={openCatalog}/>
     <div className={page === '/' ? 'home-masthead' : 'site-masthead'}>
     {page === '/' && <Hero onExplore={explore} onOffers={showOffers}/>}
     </div>
@@ -188,12 +195,12 @@ function App() {
       </section>}
       {page === '/checkout' && <Checkout lines={lines.map(l => ({ id: l.product.id, quantity: l.quantity }))} total={total}
         offers={offers} promoCode={promoCode} onPromoChange={setPromoCode}
-        onSuccess={order => { rememberOrder(order.id); setLastOrder(order); setCart([]); setPromoCode(''); void refresh(); go('/success'); }}/>}
+        onSuccess={order => { rememberOrder(order); setLastOrder(order); setCart([]); setPromoCode(''); void refresh(); go('/success'); }}/>}
       {page === '/success' && <section className="page-section"><div className="panel success"><div className="success-icon"><Icon name="check" size={30}/></div>
         <h2>Đã ghi nhận đơn hàng</h2><p>{lastOrder ? 'Mã đơn #' + lastOrder.id + ' · ' + money(lastOrder.total) : 'Cảm ơn bạn đã mua sắm.'}</p>
         <div className="actions success-actions"><a className="secondary" href="#/orders">Theo dõi đơn hàng</a><button className="primary" onClick={home}>Tiếp tục mua sắm</button></div></div></section>}
-      {page === '/orders' && <MyOrders/>}
-      {page === '/account' && <AccountPreview/>}
+      {page === '/orders' && <OrdersPanel products={products}/>}
+      {page === '/account' && <AccountPreview displayName={displayName} onNameChange={setDisplayName}/>}
       {page === '/admin' && <Admin products={products} onRefresh={refresh}/>}
       {!['/', '/cart', '/checkout', '/success', '/admin', '/orders', '/account', '/saved', '/offers'].includes(page) && !page.startsWith('/product/') && !page.startsWith('/catalog') &&
         <Empty text="Không tìm thấy trang." home={home}/>}
@@ -276,39 +283,6 @@ function Checkout({ lines, total, offers, promoCode, onPromoChange, onSuccess }:
 }
 function formatDate(value: string) {
   return new Date(value).toLocaleString('vi-VN');
-}
-function MyOrders() {
-  const [orders, setOrders] = useState<OrderProgress[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true); setError('');
-      try {
-        const ids: number[] = JSON.parse(localStorage.getItem('neushop-order-ids') || '[]');
-        const results = await Promise.all(ids.filter(Number.isSafeInteger).map(id =>
-          api<OrderProgress>('/orders/' + id + '/progress')));
-        if (active) setOrders(results);
-      } catch { if (active) setError('Không tải được trạng thái đơn hàng.'); }
-      finally { if (active) setLoading(false); }
-    }
-    void load();
-    return () => { active = false; };
-  }, [revision]);
-  return <section className="page-section"><div className="kicker">ORDER TRACKING</div><h2>Đơn của tôi</h2>
-    <p>Đơn hàng được lưu trên trình duyệt này.</p>
-    <button className="secondary refresh-orders" onClick={() => setRevision(n => n + 1)}>Cập nhật trạng thái</button>
-    {loading ? <p>Đang tải...</p> : error ? <p className="error" role="alert">{error}</p> :
-      !orders.length ? <p className="empty">Bạn chưa có đơn hàng trên trình duyệt này.</p> :
-      <div className="order-list">{orders.map(o => <article className="panel" key={o.id}>
-        <div className="order-heading"><h3>Đơn #{o.id}</h3><span className="status-pill">{o.status}</span></div>
-        <p>{formatDate(o.createdAt)}</p>
-        <ol className="timeline">{(o.statusHistory || [{ status: o.status, at: o.createdAt }]).map((step, i) =>
-          <li key={i}><strong>{step.status}</strong><small>{formatDate(step.at)}</small></li>)}</ol>
-      </article>)}</div>}
-  </section>;
 }
 type Draft = Omit<Product, 'id'>;
 const blank: Draft = { name: '', type: 'TRANG_PHUC', price: 0, stock: 0, image: '', size: 'Free Size', seller: 'NEU Store', desc: '', condition: 'Mới 100%' };
