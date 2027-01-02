@@ -73,6 +73,7 @@ function App() {
     (p.name + ' ' + p.desc).toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')));
   const selected = page.startsWith('/product/') ? products.find(p => p.id === Number(page.split('/')[2])) : undefined;
   return <>
+    <div className={page === '/' ? 'home-masthead' : 'site-masthead'}>
     <div className="topbar"><div className="shell topbar-inner"><span>ĐẠI HỌC KINH TẾ QUỐC DÂN</span><span>NEU Campus Store</span></div></div>
     <header className="header"><div className="shell header-inner">
       <a href="#/" className="brand-link" aria-label="NEUSHOP trang chủ"><Brand/></a>
@@ -83,10 +84,26 @@ function App() {
       </nav>
       <a className="cart-link" href="#/cart"><Icon name="bag"/><span>Giỏ hàng</span><b>{count}</b></a>
     </div></header>
+    {page === '/' && <Hero onExplore={explore}/>}
+    </div>
     <main className="shell main">
       {error && <div className="error" role="alert">{error} <button onClick={() => void refresh()}>Thử lại</button></div>}
       {page === '/' && <>
-        <Hero onExplore={explore}/>
+        <section className="collections" aria-label="Bộ sưu tập">
+          <div className="collection-heading"><div><div className="kicker">NEU CAMPUS EDIT</div>
+            <h2>Mua theo bộ sưu tập</h2></div><p>Những món đồ dành cho cộng đồng NEU.</p></div>
+          <div className="collection-grid">
+            {categories.map((c, index) => {
+              const sample = products.find(p => p.type === c.value);
+              return <button className={'collection-card collection-' + index} key={c.value}
+                onClick={() => { setCategory(c.value); setQuery(''); explore(); }}>
+                <span className="collection-copy"><small>0{index + 1} / COLLECTION</small>
+                  <strong>{c.label}</strong><span>Khám phá <Icon name="arrow" size={15}/></span></span>
+                {sample && <span className="collection-art" aria-hidden="true"><Artwork product={sample}/></span>}
+              </button>;
+            })}
+          </div>
+        </section>
         <section className="catalog" ref={catalogRef}>
           <div className="section-heading"><div><div className="kicker">THE NEU COLLECTION</div>
             <h2>Sản phẩm NEU</h2><p>Khám phá trang phục và phụ kiện dành cho bạn.</p></div>
