@@ -5,12 +5,24 @@ import { Brand, Icon } from './Icons';
 import { Hero } from './Hero';
 import { Offers } from './Offers';
 import { AccountPreview } from './AccountPreview';
+import { StoreHeader, matchesProduct } from './StoreHeader';
 import { api, categories, categoryName, money } from './types';
 import type { CartItem, Category, Order, OrderProgress, Product, Promotion } from './types';
 import './style.css';
 
 const go = (path: string) => { window.location.hash = path; };
-const route = () => window.location.hash.slice(1) || '/';
+const route = () => window.location.hash.slice(1).split('?')[0] || '/';
+function routeCategory(): Category | 'ALL' {
+  const value = route().split('/')[2];
+  return route().startsWith('/catalog/') && categories.some(c => c.value === value) ? value as Category : 'ALL';
+}
+function routeQuery() { return new URLSearchParams(window.location.hash.split('?')[1] || '').get('q') || ''; }
+function readSaved(): number[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem('neushop-saved') || '[]');
+    return Array.isArray(value) ? value.filter(Number.isSafeInteger) : [];
+  } catch { return []; }
+}
 function rememberOrder(id: number) {
   try {
     const previous: number[] = JSON.parse(localStorage.getItem('neushop-order-ids') || '[]');
@@ -27,6 +39,8 @@ function readCart(): CartItem[] {
 function App() {
   const [page, setPage] = useState(route);
   const [products, setProducts] = useState<Product[]>([]);
+  const [trending, setTrending] = useState<number[]>([]);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [offers, setOffers] = useState<Promotion[]>([]);
   const [promoCode, setPromoCode] = useState('');
   const [cart, setCart] = useState<CartItem[]>(readCart);
@@ -34,8 +48,9 @@ function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [lastOrder, setLastOrder] = useState<Order | null>(null);
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<Category | 'ALL'>('ALL');
+  const [query, setQuery] = useState(routeQuery);
+  const [category, setCategory] = useState<Category | 'ALL'>(routeCategory);
+  const [saved, setSaved] = useState<number[]>(readSaved);
   const catalogRef = useRef<HTMLElement>(null);
   async function refresh() {
     setLoading(true); setError('');
@@ -45,8 +60,13 @@ function App() {
   }
   useEffect(() => { void refresh(); }, []);
   useEffect(() => { api<Promotion[]>('/promotions').then(setOffers).catch(() => {}); }, []);
+  useEffect(() => { api<number[]>('/trending').then(setTrending).catch(() => {}); }, []);
   useEffect(() => {
-    const onHash = () => { setPage(route()); window.scrollTo(0, 0); };
+    const onHash = () => {
+      const next = route(); setPage(next); window.scrollTo(0, 0);
+      if (next.startsWith('/catalog')) { setCategory(routeCategory()); setQuery(routeQuery()); }
+      else if (next === '/') { setCategory('ALL'); setQuery(''); }
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -79,33 +99,54 @@ function App() {
   });
   const total = lines.reduce((sum, l) => sum + l.product.price * l.quantity, 0);
   const count = cart.reduce((sum, i) => sum + i.quantity, 0);
+  useEffect(() => { try { localStorage.setItem('neushop-saved', JSON.stringify(saved)); } catch { /* Storage unavailable. */ } }, [saved]);
+  function toggleSaved(id: number) {
+    setSaved(current => current.includes(id) ? current.filter(i => i !== id) : [...current, id]);
+  }
+  function openCatalog(type: Category | 'ALL' = 'ALL', term = '') {
+    setCategory(type); setQuery(term);
+    const path = '/catalog' + (type === 'ALL' ? '' : '/' + type) + (term ? '?q=' + encodeURIComponent(term) : '');
+    go(path);
+  }
   const home = () => { go('/'); };
   const explore = () => catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const showOffers = () => document.getElementById('campus-offers')?.scrollIntoView({ behavior: 'smooth' });
-  function exploreFromHeader() {
-    if (page === '/') explore();
-    else { go('/'); window.setTimeout(explore, 80); }
-  }
   const filtered = products.filter(p => (category === 'ALL' || p.type === category) &&
-    (p.name + ' ' + p.desc).toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')));
+    matchesProduct(p, query));
   const selected = page.startsWith('/product/') ? products.find(p => p.id === Number(page.split('/')[2])) : undefined;
+  function renderProductCard(p: Product) { return <article className="product-card" key={p.id}>
+              <button className={'save-product ' + (saved.includes(p.id) ? 'is-saved' : '')} onClick={() => toggleSaved(p.id)} aria-label={saved.includes(p.id) ? 'Bỏ lưu ' + p.name : 'Lưu ' + p.name} aria-pressed={saved.includes(p.id)}><Icon name="heart" size={18}/></button>
+              <a href={'#/product/' + p.id} className="art-link" aria-label={'Xem ' + p.name}><Artwork product={p}/></a>
+              <div className="card-body"><div className="card-category">{categoryName(p.type)}</div>
+                <a href={'#/product/' + p.id}><h3>{p.name}</h3></a>
+                <small className="stock-label">{p.stock > 0 ? 'Còn ' + p.stock + ' sản phẩm' : 'Hết hàng'}</small>
+                <div className="card-bottom"><strong>{money(p.price)}</strong>
+                  <button className="add-button" disabled={!p.stock} onClick={() => add(p.id)} aria-label={'Thêm ' + p.name + ' vào giỏ'}><Icon name="plus" size={19}/></button>
+                </div>
+              </div>
+            </article>; }
+  const catalog = (
+<section className="catalog" ref={catalogRef}>
+          <div className="section-heading"><div><div className="kicker">THE NEU COLLECTION</div>
+            <h2>Sản phẩm NEU</h2><p>Khám phá trang phục và phụ kiện dành cho bạn.</p></div>
+            <label className="search"><Icon name="search"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm sản phẩm..." aria-label="Tìm sản phẩm"/></label>
+          </div>
+          <button className="mobile-filter-toggle secondary" onClick={() => setFilterOpen(!filterOpen)} aria-expanded={filterOpen}><Icon name="settings" size={17}/> Bộ lọc</button>
+          <div className={'filters ' + (filterOpen ? 'filters-open' : '')} aria-label="Danh mục">
+            <button className={category === 'ALL' ? 'selected' : ''} onClick={() => page.startsWith('/catalog') ? openCatalog('ALL', query) : setCategory('ALL')}><Icon name="grid" size={16}/> Tất cả</button>
+            {categories.map(c => <button key={c.value} className={category === c.value ? 'selected' : ''} onClick={() => page.startsWith('/catalog') ? openCatalog(c.value, query) : setCategory(c.value)}>{c.label}</button>)}
+          </div>
+          {loading ? <p className="empty">Đang tải sản phẩm...</p> : !filtered.length ? <p className="empty">Không tìm thấy sản phẩm phù hợp.</p> :
+            <div className="product-grid">{filtered.map(p => renderProductCard(p))}</div>}
+        </section>
+  );
   return <>
+    <StoreHeader page={page} category={selected?.type || category} products={products} trending={trending} cartCount={count} savedCount={saved.length} openCatalog={openCatalog}/>
     <div className={page === '/' ? 'home-masthead' : 'site-masthead'}>
-    <div className="topbar"><div className="shell topbar-inner"><span>ĐẠI HỌC KINH TẾ QUỐC DÂN</span><span>NEU Campus Store</span></div></div>
-    <header className="header"><div className="shell header-inner">
-      <a href="#/" className="brand-link" aria-label="NEUSHOP trang chủ"><Brand/></a>
-      <nav className="nav" aria-label="Điều hướng chính">
-        <a href="#/" className={page === '/' ? 'active' : ''}>Trang chủ</a>
-        <button onClick={exploreFromHeader}>Sản phẩm</button>
-        <a href="#/orders" className={page === '/orders' ? 'active' : ''}>Đơn của tôi</a>
-        <a href="#/account" className={page === '/account' ? 'active' : ''}>Tài khoản</a>
-        <a href="#/admin" className={page === '/admin' ? 'active' : ''}>Quản trị</a>
-      </nav>
-      <a className="cart-link" href="#/cart"><Icon name="bag"/><span>Giỏ hàng</span><b>{count}</b></a>
-    </div></header>
     {page === '/' && <Hero onExplore={explore} onOffers={showOffers}/>}
     </div>
     <main className="shell main">
+      {page !== '/' && <Breadcrumb page={page} product={selected} category={category}/>}
       {error && <div className="error" role="alert">{error} <button onClick={() => void refresh()}>Thử lại</button></div>}
       {page === '/' && <>
         <Offers offers={offers} onSelect={code => { setPromoCode(code); setNotice('Đã chọn mã ' + code); explore(); }}/>
@@ -124,28 +165,13 @@ function App() {
             })}
           </div>
         </section>
-        <section className="catalog" ref={catalogRef}>
-          <div className="section-heading"><div><div className="kicker">THE NEU COLLECTION</div>
-            <h2>Sản phẩm NEU</h2><p>Khám phá trang phục và phụ kiện dành cho bạn.</p></div>
-            <label className="search"><Icon name="search"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm sản phẩm..." aria-label="Tìm sản phẩm"/></label>
-          </div>
-          <div className="filters" aria-label="Danh mục">
-            <button className={category === 'ALL' ? 'selected' : ''} onClick={() => setCategory('ALL')}><Icon name="grid" size={16}/> Tất cả</button>
-            {categories.map(c => <button key={c.value} className={category === c.value ? 'selected' : ''} onClick={() => setCategory(c.value)}>{c.label}</button>)}
-          </div>
-          {loading ? <p className="empty">Đang tải sản phẩm...</p> : !filtered.length ? <p className="empty">Không tìm thấy sản phẩm phù hợp.</p> :
-            <div className="product-grid">{filtered.map(p => <article className="product-card" key={p.id}>
-              <a href={'#/product/' + p.id} className="art-link" aria-label={'Xem ' + p.name}><Artwork product={p}/></a>
-              <div className="card-body"><div className="card-category">{categoryName(p.type)}</div>
-                <a href={'#/product/' + p.id}><h3>{p.name}</h3></a>
-                <small className="stock-label">{p.stock > 0 ? 'Còn ' + p.stock + ' sản phẩm' : 'Hết hàng'}</small>
-                <div className="card-bottom"><strong>{money(p.price)}</strong>
-                  <button className="add-button" disabled={!p.stock} onClick={() => add(p.id)} aria-label={'Thêm ' + p.name + ' vào giỏ'}><Icon name="plus" size={19}/></button>
-                </div>
-              </div>
-            </article>)}</div>}
-        </section>
+        {catalog}
       </>}
+      {page.startsWith('/catalog') && catalog}
+      {page === '/offers' && <div className="page-section"><Offers offers={offers} onSelect={code => { setPromoCode(code); setNotice('Đã chọn mã ' + code); openCatalog(); }}/></div>}
+      {page === '/saved' && <section className="page-section"><div className="kicker">SAVED ITEMS</div><h2>Sản phẩm đã lưu</h2>
+        {products.some(p => saved.includes(p.id)) ? <div className="product-grid saved-grid">{products.filter(p => saved.includes(p.id)).map(renderProductCard)}</div>
+          : <p className="empty">Bạn chưa lưu sản phẩm nào. <a href="#/catalog">Khám phá sản phẩm</a></p>}</section>}
       {page.startsWith('/product/') && (loading ? <p className="empty">Đang tải...</p> : selected ?
         <ProductDetail key={selected.id} product={selected} add={add}/> : <Empty text="Không tìm thấy sản phẩm." home={home}/>)}
       {page === '/cart' && <section className="page-section"><div className="kicker">YOUR BAG</div><h2>Giỏ hàng</h2>
@@ -169,12 +195,26 @@ function App() {
       {page === '/orders' && <MyOrders/>}
       {page === '/account' && <AccountPreview/>}
       {page === '/admin' && <Admin products={products} onRefresh={refresh}/>}
-      {!['/', '/cart', '/checkout', '/success', '/admin', '/orders', '/account'].includes(page) && !page.startsWith('/product/') &&
+      {!['/', '/cart', '/checkout', '/success', '/admin', '/orders', '/account', '/saved', '/offers'].includes(page) && !page.startsWith('/product/') && !page.startsWith('/catalog') &&
         <Empty text="Không tìm thấy trang." home={home}/>}
     </main>
-    <footer><div className="shell footer-inner"><Brand/><span>NEUSHOP · Campus Store</span></div></footer>
+    <footer><div className="shell footer-inner"><Brand/><span>NEUSHOP · Campus Store</span><a href="#/admin">Quản trị</a></div></footer>
     {notice && <div className="toast" role="status"><Icon name="check" size={18}/>{notice}</div>}
   </>;
+}
+function Breadcrumb({ page, product, category }: { page: string; product?: Product; category: Category | 'ALL' }) {
+  const isCatalog = page.startsWith('/catalog');
+  const type = product?.type || (isCatalog ? category : 'ALL');
+  const names: Record<string, string> = { '/cart': 'Giỏ hàng', '/checkout': 'Đặt hàng', '/success': 'Hoàn tất', '/saved': 'Đã lưu', '/offers': 'Ưu đãi', '/orders': 'Đơn hàng', '/account': 'Tài khoản', '/admin': 'Quản trị' };
+  return <nav className="breadcrumbs" aria-label="Đường dẫn">
+    <a href="#/">Trang chủ</a><span aria-hidden="true">/</span>
+    {(isCatalog || product) ? <>
+      <a href="#/catalog">Sản phẩm</a>
+      {type !== 'ALL' && <><span aria-hidden="true">/</span><a href={'#/catalog/' + type}>{categoryName(type)}</a></>}
+      {product && <><span aria-hidden="true">/</span><strong aria-current="page">{product.name}</strong></>}
+      {isCatalog && type === 'ALL' && <span className="sr-only" aria-current="page">Sản phẩm</span>}
+    </> : <strong aria-current="page">{names[page] || 'Trang'}</strong>}
+  </nav>;
 }
 function Empty({ text, home }: { text: string; home: () => void }) {
   return <div className="empty"><p>{text}</p><button className="secondary" onClick={home}>Về trang chủ</button></div>;

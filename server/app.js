@@ -11,6 +11,18 @@ function createApp(pool) {
   const product = row => ({ ...row.data, id: row.id });
   const problem = (status, message) => Object.assign(new Error(message), { status });
   app.get('/api/promotions', (_req, res) => res.json(promotions));
+  app.get('/api/trending', route(async (_req, res) => {
+    const result = await pool.query("SELECT data FROM orders WHERE created_at >= now() - interval '30 days'");
+    const counts = new Map();
+    for (const row of result.rows) {
+      if (row.data.status === ORDER_REJECTED) continue;
+      for (const item of row.data.items || []) {
+        if (Number.isSafeInteger(item.id) && Number.isSafeInteger(item.quantity) && item.quantity > 0)
+          counts.set(item.id, (counts.get(item.id) || 0) + item.quantity);
+      }
+    }
+    res.json([...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => id));
+  }));
   async function transaction(action) {
     const client = await pool.connect();
     try {

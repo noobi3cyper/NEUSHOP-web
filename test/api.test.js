@@ -17,6 +17,8 @@ test('catalog, inventory and order review flow', async () => {
     }
     if (q.startsWith('SELECT id, data FROM products'))
       return { rows: [...products].map(([id, data]) => ({ id, data })) };
+    if (q.startsWith('SELECT data FROM orders WHERE created_at'))
+      return { rows: orders.map(o => ({ data: o.data })) };
     if (q.startsWith('INSERT INTO products')) {
       const id = nextId++; products.set(id, args[0]);
       return { rows: [{ id, data: args[0] }], rowCount: 1 };
@@ -78,6 +80,7 @@ test('catalog, inventory and order review flow', async () => {
     const order = await checkout([{ id: item.id, price: 1 }, { id: item.id }]);
     assert.equal(order.status, 201);
     assert.equal((await order.json()).total, 120000);
+    assert.deepEqual(await (await request('/api/trending')).json(), [item.id]);
     assert.equal(products.get(item.id).stock, 3);
     assert.equal((await checkout([{ id: item.id, quantity: 4 }])).status, 409);
     assert.equal(products.get(item.id).stock, 3);

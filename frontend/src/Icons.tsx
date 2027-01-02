@@ -1,5 +1,11 @@
 import type { CSSProperties } from 'react';
 const paths: Record<string, string> = {
+  user: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M4 21v-2a8 8 0 0 1 16 0v2',
+  heart: 'M12 21L4.5 13.5C-1 8 6 1 12 7c6-6 13 1 7.5 6.5L12 21z',
+  close: 'M6 6l12 12 M18 6L6 18',
+  down: 'M6 9l6 6 6-6',
+  menu: 'M3 6h18 M3 12h18 M3 18h18',
+  home: 'M3 11l9-8 9 8 M5 10v11h14V10 M9 21v-7h6v7',
   bag: 'M5 8h14l1 13H4L5 8z M8 9V6a4 4 0 0 1 8 0v3',
   search: 'M21 21l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z',
   arrow: 'M4 12h15 M13 6l6 6-6 6',
