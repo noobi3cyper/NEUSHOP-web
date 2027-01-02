@@ -485,6 +485,13 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .account-popover-heading { display: grid; gap: 3px; padding: 2px 0 12px; border-bottom: 1px solid #e2e9f4; }
 .account-popover-heading small, .profile-sidebar small { color: #63728a; font-size: 12px; }
 .account-popover > a { display: flex; justify-content: space-between; align-items: center; padding: 11px 3px; color: #244979; font-weight: 650; border-bottom: 1px solid #edf1f7; }
+.header-actions .account-popover > a {
+  width: 100%; height: auto; display: flex; justify-content: space-between; align-items: center;
+  gap: 12px; padding: 12px 4px; border: 0; border-bottom: 1px solid #edf1f7;
+  border-radius: 0; background: transparent; color: #244979; white-space: normal;
+}
+.header-actions .account-popover > a:hover { background: #f1f6ff; }
+.header-actions .account-popover > a svg { flex-shrink: 0; }
 .preview-exit { margin-top: 10px; }
 .profile-page, .orders-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: start; }
 .profile-sidebar { display: grid; gap: 7px; padding: 18px; }
