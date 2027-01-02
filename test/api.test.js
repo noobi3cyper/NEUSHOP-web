@@ -25,6 +25,17 @@ test('catalog and checkout API flow', async () => {
       const row = { id: orders.length + 1, data: args[0], created_at: new Date() };
       orders.push(row); return { rows: [row] };
     }
+    if (sql.trim().startsWith('UPDATE orders SET')) {
+      const [status, rawId] = args;
+      const row = orders.find(o => o.id === Number(rawId));
+      if (!row || row.data.status !== 'Chờ xác nhận') return { rows: [], rowCount: 0 };
+      row.data = { ...row.data, status, statusHistory: [...row.data.statusHistory, { status, at: new Date().toISOString() }] };
+      return { rows: [row], rowCount: 1 };
+    }
+    if (sql.startsWith('SELECT id, data, created_at FROM orders WHERE')) {
+      const row = orders.find(o => o.id === Number(args[0]));
+      return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
+    }
     if (sql.startsWith('SELECT id, data, created_at FROM orders')) return { rows: orders };
     throw new Error('Unexpected query');
   } };
@@ -48,6 +59,23 @@ test('catalog and checkout API flow', async () => {
     assert.equal(order.status, 201);
     assert.equal((await order.json()).total, 120000);
     assert.equal((await (await request('/api/orders')).json()).length, 1);
+    const progress = await (await request('/api/orders/1/progress')).json();
+    assert.equal(progress.status, 'Chờ xác nhận');
+    assert.equal(progress.customer, undefined);
+    assert.equal((await request('/api/orders/1/status', 'PUT', { status: 'Hoàn thành' })).status, 400);
+    const confirmed = await request('/api/orders/1/status', 'PUT', { status: 'Đã xác nhận' });
+    assert.equal(confirmed.status, 200);
+    assert.equal((await confirmed.json()).statusHistory.length, 2);
+    assert.equal((await request('/api/orders/1/status', 'PUT', { status: 'Đã từ chối' })).status, 409);
+    assert.equal((await (await request('/api/orders/1/progress')).json()).status, 'Đã xác nhận');
+    assert.equal((await request('/api/orders/999/progress')).status, 404);
+    const second = await request('/api/orders', 'POST', {
+      customer: { name: 'Bình', phone: '0900000000', point: 'NEU' },
+      items: [{ id: item.id }], payment: 'transfer'
+    });
+    assert.equal(second.status, 201);
+    const rejected = await request('/api/orders/2/status', 'PUT', { status: 'Đã từ chối' });
+    assert.equal((await rejected.json()).status, 'Đã từ chối');
     assert.equal((await request('/api/products/' + item.id, 'DELETE')).status, 204);
     assert.equal((await request('/api/orders', 'POST', { customer: {}, items: [] })).status, 400);
   } finally { await new Promise(resolve => server.close(resolve)); }

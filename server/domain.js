@@ -26,4 +26,11 @@ function orderLines(items, products) {
     return { id, name: product.name, price: product.price, quantity };
   });
 }
-module.exports = { productInput, orderLines };
+const ORDER_PENDING = 'Chờ xác nhận';
+const ORDER_CONFIRMED = 'Đã xác nhận';
+const ORDER_REJECTED = 'Đã từ chối';
+
+function canReviewOrder(current, next) {
+  return current === ORDER_PENDING && [ORDER_CONFIRMED, ORDER_REJECTED].includes(next);
+}
+module.exports = { productInput, orderLines, canReviewOrder, ORDER_PENDING, ORDER_CONFIRMED, ORDER_REJECTED };

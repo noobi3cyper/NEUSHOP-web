@@ -274,3 +274,16 @@ h2 { color: #172e59; }
   .collection-art { width: 36%; right: 0; }
   .catalog { padding-top: 28px; }
 }
+
+.success-actions { justify-content: center; }
+.refresh-orders { margin: 16px 0; }
+.order-list { display: grid; gap: 14px; margin-top: 16px; }
+.order-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.status-pill { padding: 5px 10px; background: #e8efff; color: #234fc0; border-radius: 20px; font-size: 12px; font-weight: 700; }
+.order-entry { border-top: 1px solid var(--line); padding: 16px 0; }
+.order-entry p, .order-list .panel > p { color: var(--muted); font-size: 14px; }
+.order-entry ul { margin: 8px 0 14px; padding-left: 20px; }
+.timeline { padding-left: 22px; color: var(--blue); }
+.timeline li { padding: 5px 0; }
+.timeline small { display: block; color: var(--muted); }
+@media (max-width: 700px) { .home-masthead .nav { gap: 7px; } .home-masthead .nav .active { padding: 6px 8px; } }

@@ -6,6 +6,7 @@ export type Product = {
 export type CartItem = { id: number; quantity: number };
 export type Order = {
   id: number; createdAt: string; total: number; status: string; payment: string;
+  statusHistory?: { status: string; at: string }[];
   customer: { name: string; phone: string; point: string; note: string };
   items: { id: number; name: string; price: number; quantity: number }[];
 };
@@ -25,3 +26,4 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (!response.ok) throw new Error(data.error || 'Không thể hoàn tất yêu cầu.');
   return data as T;
 }
+export type OrderProgress = Pick<Order, 'id' | 'status' | 'createdAt' | 'statusHistory'>;

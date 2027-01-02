@@ -17,3 +17,11 @@ test('empty cart, missing products and invalid quantities are rejected', () => {
   assert.throws(() => orderLines([{ id: 999 }], [product]));
   assert.throws(() => orderLines([{ id: 101, quantity: 0 }], [product]));
 });
+
+test('only pending orders can be confirmed or rejected', () => {
+  const { canReviewOrder, ORDER_PENDING, ORDER_CONFIRMED, ORDER_REJECTED } = require('../server/domain');
+  assert.equal(canReviewOrder(ORDER_PENDING, ORDER_CONFIRMED), true);
+  assert.equal(canReviewOrder(ORDER_PENDING, ORDER_REJECTED), true);
+  assert.equal(canReviewOrder(ORDER_CONFIRMED, ORDER_REJECTED), false);
+  assert.equal(canReviewOrder(ORDER_PENDING, 'Hoàn thành'), false);
+});

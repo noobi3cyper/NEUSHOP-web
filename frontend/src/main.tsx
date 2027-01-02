@@ -4,11 +4,17 @@ import { Artwork } from './Artwork';
 import { Brand, Icon } from './Icons';
 import { Hero } from './Hero';
 import { api, categories, categoryName, money } from './types';
-import type { CartItem, Category, Order, Product } from './types';
+import type { CartItem, Category, Order, OrderProgress, Product } from './types';
 import './style.css';
 
 const go = (path: string) => { window.location.hash = path; };
 const route = () => window.location.hash.slice(1) || '/';
+function rememberOrder(id: number) {
+  try {
+    const previous: number[] = JSON.parse(localStorage.getItem('neushop-order-ids') || '[]');
+    localStorage.setItem('neushop-order-ids', JSON.stringify([id, ...previous.filter(i => i !== id)]));
+  } catch { /* Browser storage may be unavailable. */ }
+}
 function readCart(): CartItem[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem('neushop-react-cart') || '[]');
@@ -80,6 +86,7 @@ function App() {
       <nav className="nav" aria-label="Điều hướng chính">
         <a href="#/" className={page === '/' ? 'active' : ''}>Trang chủ</a>
         <button onClick={exploreFromHeader}>Sản phẩm</button>
+        <a href="#/orders" className={page === '/orders' ? 'active' : ''}>Đơn của tôi</a>
         <a href="#/admin" className={page === '/admin' ? 'active' : ''}>Quản trị</a>
       </nav>
       <a className="cart-link" href="#/cart"><Icon name="bag"/><span>Giỏ hàng</span><b>{count}</b></a>
@@ -140,12 +147,13 @@ function App() {
           </div></div>}
       </section>}
       {page === '/checkout' && <Checkout lines={lines.map(l => ({ id: l.product.id, quantity: l.quantity }))} total={total}
-        onSuccess={order => { setLastOrder(order); setCart([]); go('/success'); }}/>}
+        onSuccess={order => { rememberOrder(order.id); setLastOrder(order); setCart([]); go('/success'); }}/>}
       {page === '/success' && <section className="page-section"><div className="panel success"><div className="success-icon"><Icon name="check" size={30}/></div>
         <h2>Đã ghi nhận đơn hàng</h2><p>{lastOrder ? 'Mã đơn #' + lastOrder.id + ' · ' + money(lastOrder.total) : 'Cảm ơn bạn đã mua sắm.'}</p>
-        <button className="primary" onClick={home}>Tiếp tục mua sắm</button></div></section>}
+        <div className="actions success-actions"><a className="secondary" href="#/orders">Theo dõi đơn hàng</a><button className="primary" onClick={home}>Tiếp tục mua sắm</button></div></div></section>}
+      {page === '/orders' && <MyOrders/>}
       {page === '/admin' && <Admin products={products} onRefresh={refresh}/>}
-      {!['/', '/cart', '/checkout', '/success', '/admin'].includes(page) && !page.startsWith('/product/') &&
+      {!['/', '/cart', '/checkout', '/success', '/admin', '/orders'].includes(page) && !page.startsWith('/product/') &&
         <Empty text="Không tìm thấy trang." home={home}/>}
     </main>
     <footer><div className="shell footer-inner"><Brand/><span>NEUSHOP · Campus Store</span></div></footer>
@@ -199,6 +207,42 @@ function Checkout({ lines, total, onSuccess }: { lines: CartItem[]; total: numbe
         <p>Thanh toán được ghi nhận theo lựa chọn. Ứng dụng chưa xử lý giao dịch trực tuyến.</p></div></div>}
   </section>;
 }
+function formatDate(value: string) {
+  return new Date(value).toLocaleString('vi-VN');
+}
+function MyOrders() {
+  const [orders, setOrders] = useState<OrderProgress[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true); setError('');
+      try {
+        const ids: number[] = JSON.parse(localStorage.getItem('neushop-order-ids') || '[]');
+        const results = await Promise.all(ids.filter(Number.isSafeInteger).map(id =>
+          api<OrderProgress>('/orders/' + id + '/progress')));
+        if (active) setOrders(results);
+      } catch { if (active) setError('Không tải được trạng thái đơn hàng.'); }
+      finally { if (active) setLoading(false); }
+    }
+    void load();
+    return () => { active = false; };
+  }, [revision]);
+  return <section className="page-section"><div className="kicker">ORDER TRACKING</div><h2>Đơn của tôi</h2>
+    <p>Đơn hàng được lưu trên trình duyệt này.</p>
+    <button className="secondary refresh-orders" onClick={() => setRevision(n => n + 1)}>Cập nhật trạng thái</button>
+    {loading ? <p>Đang tải...</p> : error ? <p className="error" role="alert">{error}</p> :
+      !orders.length ? <p className="empty">Bạn chưa có đơn hàng trên trình duyệt này.</p> :
+      <div className="order-list">{orders.map(o => <article className="panel" key={o.id}>
+        <div className="order-heading"><h3>Đơn #{o.id}</h3><span className="status-pill">{o.status}</span></div>
+        <p>{formatDate(o.createdAt)}</p>
+        <ol className="timeline">{(o.statusHistory || [{ status: o.status, at: o.createdAt }]).map((step, i) =>
+          <li key={i}><strong>{step.status}</strong><small>{formatDate(step.at)}</small></li>)}</ol>
+      </article>)}</div>}
+  </section>;
+}
 type Draft = Omit<Product, 'id'>;
 const blank: Draft = { name: '', type: 'TRANG_PHUC', price: 0, image: '', size: 'Free Size', seller: 'NEU Store', desc: '', condition: 'Mới 100%' };
 function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => Promise<void> }) {
@@ -206,6 +250,7 @@ function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => 
   const [draft, setDraft] = useState<Draft>(blank);
   const [editing, setEditing] = useState<number | null>(null);
   const [message, setMessage] = useState('');
+  const [busyOrder, setBusyOrder] = useState<number | null>(null);
   useEffect(() => { api<Order[]>('/orders').then(setOrders).catch(() => setMessage('Không tải được đơn hàng.')); }, []);
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -214,13 +259,26 @@ function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => 
       setDraft(blank); setEditing(null); setMessage('Đã lưu sản phẩm.'); await onRefresh();
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Không thể lưu.'); }
   }
+  async function reviewOrder(id: number, status: string) {
+    setBusyOrder(id); setMessage('');
+    try {
+      const updated = await api<Order>('/orders/' + id + '/status', { method: 'PUT', body: JSON.stringify({ status }) });
+      setOrders(current => current.map(o => o.id === id ? updated : o));
+      setMessage('Đã cập nhật trạng thái đơn #' + id);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Không thể cập nhật đơn hàng.');
+      api<Order[]>('/orders').then(setOrders).catch(() => {});
+    } finally { setBusyOrder(null); }
+  }
   async function remove(id: number) {
     if (!window.confirm('Xóa sản phẩm này?')) return;
     try { await api('/products/' + id, { method: 'DELETE' }); setMessage('Đã xóa sản phẩm.'); await onRefresh(); }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Không thể xóa.'); }
   }
   return <section className="page-section"><div className="kicker">STORE MANAGEMENT</div><h2>Quản trị cửa hàng</h2>
-    <p>Giao diện quản trị dành cho bản demo cục bộ.</p>{message && <p className="notice-inline" role="status">{message}</p>}
+    <p>Giao diện quản trị dành cho bản demo cục bộ.</p>
+    <button className="secondary refresh-orders" onClick={() => document.getElementById('admin-orders')?.scrollIntoView({ behavior: 'smooth' })}>Đến quản lý đơn hàng</button>
+    {message && <p className="notice-inline" role="status">{message}</p>}
     <div className="two-col"><div className="panel"><h3>Danh sách sản phẩm</h3>
       {products.map(p => <div className="admin-row" key={p.id}><div><strong>{p.name}</strong><small>{money(p.price)}</small></div>
         <button className="icon-button" aria-label="Sửa" onClick={() => { const { id, ...rest } = p; setEditing(id); setDraft(rest); }}><Icon name="edit"/></button>
@@ -233,8 +291,17 @@ function Admin({ products, onRefresh }: { products: Product[]; onRefresh: () => 
       <label>Kích thước<input value={draft.size} onChange={e => setDraft({ ...draft, size: e.target.value })}/></label>
       <label>Mô tả<textarea value={draft.desc} onChange={e => setDraft({ ...draft, desc: e.target.value })}/></label>
       <div className="actions"><button className="primary">Lưu</button>{editing && <button type="button" className="secondary" onClick={() => { setEditing(null); setDraft(blank); }}>Hủy</button>}</div>
-    </form></div><div className="panel orders"><h3>Đơn hàng</h3>{!orders.length ? <p>Chưa có đơn hàng.</p> :
-      orders.map(o => <div className="admin-row" key={o.id}><div><strong>#{o.id} · {o.customer.name}</strong><small>{o.status}</small></div><strong>{money(o.total)}</strong></div>)}</div>
+    </form></div><div className="panel orders" id="admin-orders"><h3>Quản lý đơn hàng</h3>{!orders.length ? <p>Chưa có đơn hàng.</p> :
+      <div className="order-list">{orders.map(o => <article className="order-entry" key={o.id}>
+        <div className="order-heading"><strong>#{o.id} · {o.customer.name}</strong><span className="status-pill">{o.status}</span></div>
+        <p>{formatDate(o.createdAt)} · {money(o.total)} · {o.payment === 'cod' ? 'COD' : 'Chuyển khoản'}</p>
+        <p>{o.customer.phone} · {o.customer.point}</p>
+        <ul>{o.items.map(item => <li key={item.id}>{item.name} × {item.quantity}</li>)}</ul>
+        {o.status === 'Chờ xác nhận' && <div className="actions">
+          <button className="primary" disabled={busyOrder !== null} onClick={() => void reviewOrder(o.id, 'Đã xác nhận')}>Xác nhận đơn</button>
+          <button className="secondary" disabled={busyOrder !== null} onClick={() => void reviewOrder(o.id, 'Đã từ chối')}>Từ chối đơn</button>
+        </div>}
+      </article>)}</div>}</div>
   </section>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
