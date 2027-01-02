@@ -20,6 +20,13 @@ export function Icon({ name, size = 20, style }: { name: string; size?: number; 
   </svg>;
 }
 export function Brand() {
-  return <span className="brand"><span className="brand-mark" aria-hidden="true">N</span>
-    <span>NEU<span className="brand-shop">SHOP</span><small>CAMPUS STORE</small></span></span>;
+  return <span className="brand">
+    <span className="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 40 40" width="32" height="32" fill="none">
+        <path d="M7 31V9h6l14 15V9h6v22h-6L13 16v15z" fill="currentColor"/>
+        <path d="M7 9h6l14 15v7L7 9z" fill="#a9c2ff"/>
+      </svg>
+    </span>
+    <span>NEU<span className="brand-shop">SHOP</span><small>CAMPUS STORE</small></span>
+  </span>;
 }

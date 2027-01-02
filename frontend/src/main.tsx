@@ -73,7 +73,7 @@ function App() {
     (p.name + ' ' + p.desc).toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')));
   const selected = page.startsWith('/product/') ? products.find(p => p.id === Number(page.split('/')[2])) : undefined;
   return <>
-    <div className="topbar"><div className="shell topbar-inner"><span>NEU CAMPUS STORE</span><span>Đồ dùng & quà tặng sinh viên</span></div></div>
+    <div className="topbar"><div className="shell topbar-inner"><span>ĐẠI HỌC KINH TẾ QUỐC DÂN</span><span>NEU Campus Store</span></div></div>
     <header className="header"><div className="shell header-inner">
       <a href="#/" className="brand-link" aria-label="NEUSHOP trang chủ"><Brand/></a>
       <nav className="nav" aria-label="Điều hướng chính">
@@ -88,8 +88,8 @@ function App() {
       {page === '/' && <>
         <Hero onExplore={explore}/>
         <section className="catalog" ref={catalogRef}>
-          <div className="section-heading"><div><div className="kicker">CAMPUS CATALOG</div>
-            <h2>Khám phá sản phẩm</h2><p>Chọn món đồ phù hợp với phong cách của bạn.</p></div>
+          <div className="section-heading"><div><div className="kicker">THE NEU COLLECTION</div>
+            <h2>Sản phẩm NEU</h2><p>Khám phá trang phục và phụ kiện dành cho bạn.</p></div>
             <label className="search"><Icon name="search"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm sản phẩm..." aria-label="Tìm sản phẩm"/></label>
           </div>
           <div className="filters" aria-label="Danh mục">
