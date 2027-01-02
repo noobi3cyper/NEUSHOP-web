@@ -93,6 +93,23 @@ test('catalog, inventory and order review flow', async () => {
     assert.equal(products.get(item.id).stock, 10);
     assert.equal((await request('/api/products/' + item.id + '/stock', 'POST', { delta: -11 })).status, 409);
     assert.equal((await request('/api/products/' + item.id + '/stock', 'POST', { delta: 0 })).status, 400);
+    const offers = await (await request('/api/promotions')).json();
+    assert.equal(offers.find(o => o.code === 'STUDIO15').percent, 15);
+    const discounted = await request('/api/orders', 'POST', {
+      customer: { name: 'An', phone: '0900000000', point: 'NEU' },
+      items: [{ id: item.id }], payment: 'cod', promoCode: ' studio15 '
+    });
+    assert.equal(discounted.status, 201);
+    const discountedOrder = await discounted.json();
+    assert.equal(discountedOrder.subtotal, 60000);
+    assert.equal(discountedOrder.discount, 9000);
+    assert.equal(discountedOrder.total, 51000);
+    const stockBeforeInvalid = products.get(item.id).stock;
+    assert.equal((await request('/api/orders', 'POST', {
+      customer: { name: 'An', phone: '0900000000', point: 'NEU' },
+      items: [{ id: item.id }], payment: 'cod', promoCode: 'UNKNOWN'
+    })).status, 400);
+    assert.equal(products.get(item.id).stock, stockBeforeInvalid);
     assert.equal((await request('/api/products/' + item.id, 'DELETE')).status, 204);
     assert.equal((await checkout([])).status, 400);
   } finally { await new Promise(resolve => server.close(resolve)); }

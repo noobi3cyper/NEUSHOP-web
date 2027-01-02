@@ -293,3 +293,70 @@ h2 { color: #172e59; }
 .stock-form { margin-top: 20px; }
 .inventory-summary { margin: 12px 0; }
 button:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Campus campaigns */
+.home-masthead:has(.campaign-collab) {
+  background-color: #292d51;
+  background-image: radial-gradient(ellipse at 80% 65%, #a96855 0%, transparent 42%),
+    linear-gradient(115deg, #202b50 15%, #483956 65%, #815342 100%);
+}
+.home-masthead:has(.campaign-offers) {
+  background-color: #193e79;
+  background-image: radial-gradient(ellipse at 78% 50%, #507bca 0%, transparent 38%),
+    linear-gradient(115deg, #142b52, #214f98);
+}
+.home-masthead .campaign-hero { min-height: 405px; }
+.home-masthead .campaign-hero .hero-copy { padding: 32px 0 75px; max-width: 580px; }
+.home-masthead .campaign-hero h1 { font-size: clamp(44px, 5.5vw, 76px); }
+.campaign-hero .collab-art {
+  position: absolute; right: 0; top: 5%; width: 51%; height: 87%; overflow: visible;
+  pointer-events: none;
+}
+.campaign-hero .offer-art {
+  position: absolute; right: 7%; top: 15%; width: 33%; height: 66%;
+  border: 2px dashed #c4d7ff85; border-radius: 22px; transform: rotate(-5deg);
+  background: linear-gradient(140deg, #f7c379, #ed9e57); color: #26375a;
+  box-shadow: 0 20px 45px #0a234b55; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 5px;
+}
+.offer-art span, .offer-art small { font-weight: 850; letter-spacing: .16em; font-size: 11px; }
+.offer-art strong { font-size: clamp(48px, 7vw, 102px); letter-spacing: -.08em; line-height: 1; }
+.slide-controls {
+  position: absolute; bottom: 15px; left: 0; display: flex; align-items: center; gap: 8px; z-index: 2;
+}
+.slide-controls button {
+  display: grid; place-items: center; padding: 0; border: 1px solid #ffffff70;
+  background: #17365d50; color: white; width: 30px; height: 30px; border-radius: 50%;
+}
+.slide-controls .slide-dot { width: 9px; height: 9px; border: 0; background: #ffffff65; }
+.slide-controls .slide-dot.current { width: 22px; border-radius: 8px; background: white; }
+.slide-count { font-size: 11px; font-weight: 750; letter-spacing: .08em; color: #e3edff; }
+.offers-section { margin: 0 0 38px; scroll-margin-top: 18px; }
+.offers-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.offer-card {
+  min-height: 160px; position: relative; overflow: hidden; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; border-radius: 17px; padding: 20px 24px;
+  background: #e6efff; border: 1px solid #ccdcf6; color: #1a3561;
+}
+.offer-card-1 { background: #faead6; border-color: #ecd8bd; color: #503b33; }
+.offer-info { position: relative; z-index: 1; }
+.offer-info small { font-size: 10px; font-weight: 850; letter-spacing: .13em; }
+.offer-info h3 { font-size: clamp(18px, 2vw, 26px); margin: 4px 0; letter-spacing: -.04em; }
+.offer-info p { font-size: 14px; margin: 0 0 12px; }
+.offer-code { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.offer-code span { border: 1px dashed currentColor; padding: 5px 8px; border-radius: 5px; font-weight: 800; font-size: 12px; }
+.offer-code button { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: inherit; font-weight: 750; font-size: 13px; }
+.offer-percent { font-size: clamp(27px, 3.5vw, 50px); letter-spacing: -.07em; opacity: .8; white-space: nowrap; }
+@media (max-width: 700px) {
+  .home-masthead .campaign-hero { min-height: 340px; }
+  .home-masthead .campaign-hero .hero-copy { padding: 24px 0 70px; }
+  .home-masthead .campaign-hero h1 { font-size: 42px; }
+  .campaign-hero.campaign-collab .hero-copy, .campaign-hero.campaign-offers .hero-copy { max-width: 62%; }
+  .campaign-hero .collab-art { width: 44%; right: -4%; top: 20%; height: 55%; }
+  .campaign-hero .offer-art { right: 1%; width: 32%; height: 37%; top: 31%; border-radius: 12px; }
+  .offer-art span, .offer-art small { font-size: 7px; text-align: center; }
+  .offer-art strong { font-size: 34px; }
+  .slide-controls { bottom: 8px; }
+  .offers-grid { grid-template-columns: 1fr; gap: 10px; }
+  .offer-card { min-height: 130px; padding: 16px; }
+}

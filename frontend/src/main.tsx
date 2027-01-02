@@ -3,8 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { Artwork } from './Artwork';
 import { Brand, Icon } from './Icons';
 import { Hero } from './Hero';
+import { Offers } from './Offers';
 import { api, categories, categoryName, money } from './types';
-import type { CartItem, Category, Order, OrderProgress, Product } from './types';
+import type { CartItem, Category, Order, OrderProgress, Product, Promotion } from './types';
 import './style.css';
 
 const go = (path: string) => { window.location.hash = path; };
@@ -25,6 +26,8 @@ function readCart(): CartItem[] {
 function App() {
   const [page, setPage] = useState(route);
   const [products, setProducts] = useState<Product[]>([]);
+  const [offers, setOffers] = useState<Promotion[]>([]);
+  const [promoCode, setPromoCode] = useState('');
   const [cart, setCart] = useState<CartItem[]>(readCart);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -40,6 +43,7 @@ function App() {
     finally { setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
+  useEffect(() => { api<Promotion[]>('/promotions').then(setOffers).catch(() => {}); }, []);
   useEffect(() => {
     const onHash = () => { setPage(route()); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
@@ -76,6 +80,7 @@ function App() {
   const count = cart.reduce((sum, i) => sum + i.quantity, 0);
   const home = () => { go('/'); };
   const explore = () => catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const showOffers = () => document.getElementById('campus-offers')?.scrollIntoView({ behavior: 'smooth' });
   function exploreFromHeader() {
     if (page === '/') explore();
     else { go('/'); window.setTimeout(explore, 80); }
@@ -96,11 +101,12 @@ function App() {
       </nav>
       <a className="cart-link" href="#/cart"><Icon name="bag"/><span>Giỏ hàng</span><b>{count}</b></a>
     </div></header>
-    {page === '/' && <Hero onExplore={explore}/>}
+    {page === '/' && <Hero onExplore={explore} onOffers={showOffers}/>}
     </div>
     <main className="shell main">
       {error && <div className="error" role="alert">{error} <button onClick={() => void refresh()}>Thử lại</button></div>}
       {page === '/' && <>
+        <Offers offers={offers} onSelect={code => { setPromoCode(code); setNotice('Đã chọn mã ' + code); explore(); }}/>
         <section className="collections" aria-label="Bộ sưu tập">
           <div className="collection-heading"><div><div className="kicker">NEU CAMPUS EDIT</div>
             <h2>Mua theo bộ sưu tập</h2></div><p>Những món đồ dành cho cộng đồng NEU.</p></div>
@@ -153,7 +159,8 @@ function App() {
           </div></div>}
       </section>}
       {page === '/checkout' && <Checkout lines={lines.map(l => ({ id: l.product.id, quantity: l.quantity }))} total={total}
-        onSuccess={order => { rememberOrder(order.id); setLastOrder(order); setCart([]); void refresh(); go('/success'); }}/>}
+        offers={offers} promoCode={promoCode} onPromoChange={setPromoCode}
+        onSuccess={order => { rememberOrder(order.id); setLastOrder(order); setCart([]); setPromoCode(''); void refresh(); go('/success'); }}/>}
       {page === '/success' && <section className="page-section"><div className="panel success"><div className="success-icon"><Icon name="check" size={30}/></div>
         <h2>Đã ghi nhận đơn hàng</h2><p>{lastOrder ? 'Mã đơn #' + lastOrder.id + ' · ' + money(lastOrder.total) : 'Cảm ơn bạn đã mua sắm.'}</p>
         <div className="actions success-actions"><a className="secondary" href="#/orders">Theo dõi đơn hàng</a><button className="primary" onClick={home}>Tiếp tục mua sắm</button></div></div></section>}
@@ -185,16 +192,21 @@ function ProductDetail({ product: p, add }: { product: Product; add: (id: number
         <button className="primary" disabled={!p.stock} onClick={() => add(p.id, qty)}><Icon name="bag"/> {p.stock ? 'Thêm vào giỏ' : 'Hết hàng'}</button></div>
     </div></div></section>;
 }
-function Checkout({ lines, total, onSuccess }: { lines: CartItem[]; total: number; onSuccess: (o: Order) => void }) {
+function Checkout({ lines, total, offers, promoCode, onPromoChange, onSuccess }: {
+  lines: CartItem[]; total: number; offers: Promotion[]; promoCode: string;
+  onPromoChange: (code: string) => void; onSuccess: (o: Order) => void
+}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const selectedOffer = offers.find(o => o.code === promoCode.trim().toUpperCase());
+  const discount = selectedOffer ? Math.floor(total * selectedOffer.percent / 100) : 0;
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError('');
     const data = new FormData(event.currentTarget);
     try {
       const order = await api<Order>('/orders', { method: 'POST', body: JSON.stringify({
         customer: { name: data.get('name'), phone: data.get('phone'), point: data.get('point'), note: data.get('note') },
-        payment: data.get('payment'), items: lines
+        payment: data.get('payment'), items: lines, promoCode
       }) });
       onSuccess(order);
     } catch (e) { setError(e instanceof Error ? e.message : 'Không thể đặt hàng.'); }
@@ -208,9 +220,14 @@ function Checkout({ lines, total, onSuccess }: { lines: CartItem[]; total: numbe
         <label>Điểm nhận hàng<input name="point" placeholder="Ví dụ: 207 Giải Phóng" required/></label>
         <label>Ghi chú<textarea name="note" rows={3}/></label>
         <label>Phương thức thanh toán<select name="payment"><option value="cod">Tiền mặt khi nhận</option><option value="transfer">Chuyển khoản</option></select></label>
+        <label>Mã ưu đãi (không bắt buộc)<input value={promoCode} onChange={e => onPromoChange(e.target.value.toUpperCase())} placeholder="CAMPUS10"/></label>
+        {promoCode && !selectedOffer && <small className="error">Mã ưu đãi chưa hợp lệ.</small>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Đang gửi...' : 'Xác nhận đặt hàng'}</button>
-      </form><div className="panel summary"><h3>Đơn hàng</h3><div className="summary-total"><span>Tổng cộng</span><strong>{money(total)}</strong></div>
+        <button className="primary" disabled={busy || Boolean(promoCode && !selectedOffer)}>{busy ? 'Đang gửi...' : 'Xác nhận đặt hàng'}</button>
+      </form><div className="panel summary"><h3>Đơn hàng</h3>
+        <div className="summary-line"><span>Tạm tính</span><span>{money(total)}</span></div>
+        {discount > 0 && <div className="summary-line"><span>Ưu đãi {selectedOffer?.code}</span><span>−{money(discount)}</span></div>}
+        <div className="summary-total"><span>Tổng cộng</span><strong>{money(total - discount)}</strong></div>
         <p>Thanh toán được ghi nhận theo lựa chọn. Ứng dụng chưa xử lý giao dịch trực tuyến.</p></div></div>}
   </section>;
 }

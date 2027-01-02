@@ -4,8 +4,10 @@ export type Product = {
   size: string; seller: string; desc: string; condition: string;
 };
 export type CartItem = { id: number; quantity: number };
+export type Promotion = { code: string; title: string; percent: number; description: string };
 export type Order = {
   id: number; createdAt: string; total: number; status: string; payment: string;
+  subtotal?: number; discount?: number; promoCode?: string;
   statusHistory?: { status: string; at: string }[];
   customer: { name: string; phone: string; point: string; note: string };
   items: { id: number; name: string; price: number; quantity: number }[];

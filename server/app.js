@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
 const { productInput, orderLines, canReviewOrder, stockDelta, ORDER_PENDING, ORDER_REJECTED } = require('./domain');
+const { promotions, applyPromotion } = require('./promotions');
 
 function createApp(pool) {
   const app = express();
@@ -9,6 +10,7 @@ function createApp(pool) {
   const route = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
   const product = row => ({ ...row.data, id: row.id });
   const problem = (status, message) => Object.assign(new Error(message), { status });
+  app.get('/api/promotions', (_req, res) => res.json(promotions));
   async function transaction(action) {
     const client = await pool.connect();
     try {
@@ -58,7 +60,7 @@ function createApp(pool) {
     res.json(product(result.rows[0]));
   }));
   app.post('/api/orders', route(async (req, res) => {
-    const { customer, items, payment } = req.body || {};
+    const { customer, items, payment, promoCode } = req.body || {};
     if (!customer || typeof customer.name !== 'string' || !customer.name.trim() ||
         typeof customer.phone !== 'string' || !customer.phone.trim() ||
         typeof customer.point !== 'string' || !customer.point.trim() ||
@@ -69,6 +71,10 @@ function createApp(pool) {
       let lines;
       try { lines = orderLines(items, result.rows.map(product)); }
       catch (e) { throw problem(400, e.message); }
+      const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
+      let promotion;
+      try { promotion = applyPromotion(promoCode, subtotal); }
+      catch (e) { throw problem(400, e.message); }
       for (const line of [...lines].sort((a, b) => a.id - b.id)) {
         const reserved = await client.query(`
           UPDATE products SET data=jsonb_set(data, '{stock}', to_jsonb(COALESCE((data->>'stock')::int,0)-$1::int))
@@ -78,7 +84,8 @@ function createApp(pool) {
       }
       const data = { customer: { name: customer.name, phone: customer.phone,
         point: customer.point, note: String(customer.note || '') }, items: lines,
-        total: lines.reduce((sum, line) => sum + line.price * line.quantity, 0),
+        subtotal, discount: promotion.discount, promoCode: promotion.code,
+        total: subtotal - promotion.discount,
         payment, stockReserved: true, status: ORDER_PENDING, statusHistory: [{ status: ORDER_PENDING, at: new Date().toISOString() }] };
       const saved = await client.query('INSERT INTO orders(data) VALUES ($1) RETURNING id, created_at', [data]);
       return { ...data, id: saved.rows[0].id, createdAt: saved.rows[0].created_at };
