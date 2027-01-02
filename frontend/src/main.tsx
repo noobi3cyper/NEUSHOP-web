@@ -4,6 +4,7 @@ import { Artwork } from './Artwork';
 import { Brand, Icon } from './Icons';
 import { Hero } from './Hero';
 import { Offers } from './Offers';
+import { AccountPreview } from './AccountPreview';
 import { api, categories, categoryName, money } from './types';
 import type { CartItem, Category, Order, OrderProgress, Product, Promotion } from './types';
 import './style.css';
@@ -97,6 +98,7 @@ function App() {
         <a href="#/" className={page === '/' ? 'active' : ''}>Trang chủ</a>
         <button onClick={exploreFromHeader}>Sản phẩm</button>
         <a href="#/orders" className={page === '/orders' ? 'active' : ''}>Đơn của tôi</a>
+        <a href="#/account" className={page === '/account' ? 'active' : ''}>Tài khoản</a>
         <a href="#/admin" className={page === '/admin' ? 'active' : ''}>Quản trị</a>
       </nav>
       <a className="cart-link" href="#/cart"><Icon name="bag"/><span>Giỏ hàng</span><b>{count}</b></a>
@@ -165,8 +167,9 @@ function App() {
         <h2>Đã ghi nhận đơn hàng</h2><p>{lastOrder ? 'Mã đơn #' + lastOrder.id + ' · ' + money(lastOrder.total) : 'Cảm ơn bạn đã mua sắm.'}</p>
         <div className="actions success-actions"><a className="secondary" href="#/orders">Theo dõi đơn hàng</a><button className="primary" onClick={home}>Tiếp tục mua sắm</button></div></div></section>}
       {page === '/orders' && <MyOrders/>}
+      {page === '/account' && <AccountPreview/>}
       {page === '/admin' && <Admin products={products} onRefresh={refresh}/>}
-      {!['/', '/cart', '/checkout', '/success', '/admin', '/orders'].includes(page) && !page.startsWith('/product/') &&
+      {!['/', '/cart', '/checkout', '/success', '/admin', '/orders', '/account'].includes(page) && !page.startsWith('/product/') &&
         <Empty text="Không tìm thấy trang." home={home}/>}
     </main>
     <footer><div className="shell footer-inner"><Brand/><span>NEUSHOP · Campus Store</span></div></footer>

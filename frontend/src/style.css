@@ -360,3 +360,28 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .offers-grid { grid-template-columns: 1fr; gap: 10px; }
   .offer-card { min-height: 130px; padding: 16px; }
 }
+
+.account-preview { max-width: 1000px; margin: 0 auto; }
+.account-layout { display: grid; grid-template-columns: .9fr 1fr; border: 1px solid #dbe4f2; border-radius: 22px; overflow: hidden; background: #fff; }
+.account-cover { position: relative; overflow: hidden; min-height: 440px; padding: 30px; display: flex; flex-direction: column; justify-content: space-between; color: white; background: radial-gradient(ellipse at 85% 85%, #437bd0, transparent 52%), linear-gradient(145deg, #162c53, #254c92); }
+.account-cover .brand, .account-cover .brand-shop, .account-cover .brand small { color: white; }
+.account-cover > div { z-index: 1; }
+.account-cover h2 { color: white; font-size: clamp(28px, 3vw, 43px); line-height: 1.1; letter-spacing: -.05em; }
+.account-cover p { color: #d6e4ff; margin-top: 12px; }
+.account-kicker { color: #bbd2ff; font-size: 11px; font-weight: 800; letter-spacing: .15em; margin-bottom: 10px; }
+.account-cover-mark { position: absolute; right: -15px; bottom: -90px; font-size: 300px; line-height: 1; font-weight: 900; color: #ffffff10; }
+.account-panel { padding: clamp(24px, 4vw, 48px); }
+.account-tabs { display: flex; background: #eef3fb; border-radius: 12px; padding: 4px; margin-bottom: 27px; }
+.account-tabs button { flex: 1; padding: 10px; border: 0; border-radius: 9px; background: transparent; color: #43577a; font-weight: 750; }
+.account-tabs button.selected { background: #fff; color: #214d9d; box-shadow: 0 1px 5px #1b3c7018; }
+.account-panel > p { color: #526684; margin: 8px 0 18px; }
+.account-fields { display: grid; gap: 14px; }
+.account-fields label { display: grid; gap: 6px; font-size: 14px; font-weight: 700; }
+.account-fields input { width: 100%; padding: 12px; border: 1px solid #d4deed; border-radius: 9px; color: #71809a; background: #f8faff; font: inherit; }
+.account-panel .account-note { margin: 16px 0 0; font-size: 12px; }
+@media (max-width: 700px) {
+  .account-layout { grid-template-columns: 1fr; }
+  .account-cover { min-height: 180px; gap: 22px; padding: 20px; }
+  .account-cover h2 { font-size: 27px; }
+  .account-cover-mark { font-size: 160px; bottom: -45px; }
+}
